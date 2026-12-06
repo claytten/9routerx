@@ -83,6 +83,13 @@ func (h *DashboardHandler) HandleUploadLogo(w http.ResponseWriter, r *http.Reque
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, logoMaxRequestBytes)
 	if err := r.ParseMultipartForm(logoUploadMemory); err != nil {
+		// A body past the request cap trips MaxBytesReader inside the parse;
+		// name the logo cap instead of a raw parse failure.
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			handlerutil.WriteJSONError(w, http.StatusBadRequest, "logo must be 2 MB or smaller")
+			return
+		}
 		handlerutil.WriteJSONError(w, http.StatusBadRequest, "failed to parse multipart form: "+err.Error())
 		return
 	}

@@ -75,6 +75,31 @@ func TestUploadLogoStoresFileAndRewritesSetting(t *testing.T) {
 	}
 }
 
+// TestUploadLogoStoresJPEG pins the JPEG happy path: a small .jpeg upload is
+// accepted and stored under logo.jpeg with the JPEG media type.
+func TestUploadLogoStoresJPEG(t *testing.T) {
+	repo, cleanup := setupSettingsTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	req := uploadLogoRequest(t, "brand.jpeg", "\xff\xd8\xff\xe0fake-jpeg")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if got := payload["appLogoUrl"]; got != "/uploads/logo.jpeg" {
+		t.Errorf("appLogoUrl = %v, want /uploads/logo.jpeg", got)
+	}
+	if got := payload["mediaType"]; got != "image/jpeg" {
+		t.Errorf("mediaType = %v, want image/jpeg", got)
+	}
+}
+
 // TestUploadLogoRejectsUnsupportedType pins the extension allowlist: a format
 // a browser will not render in an <img> must not be stored.
 func TestUploadLogoRejectsUnsupportedType(t *testing.T) {
@@ -109,6 +134,29 @@ func TestUploadLogoRejectsOversizeFile(t *testing.T) {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("DATA_DIR"), "uploads", "logo.png")); !os.IsNotExist(err) {
+		t.Error("an oversize upload was left on disk")
+	}
+}
+
+// TestUploadLogoRejectsBodyOverRequestCap pins the message for a file so
+// large the multipart body itself trips logoMaxRequestBytes during parse:
+// the operator must hear the 2 MB logo cap, not a raw parse failure.
+func TestUploadLogoRejectsBodyOverRequestCap(t *testing.T) {
+	repo, cleanup := setupSettingsTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	oversize := strings.Repeat("A", logoMaxRequestBytes+1)
+	req := uploadLogoRequest(t, "huge.jpeg", oversize)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "logo must be 2 MB or smaller") {
+		t.Errorf("body = %q, want the 2 MB logo cap message", rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("DATA_DIR"), "uploads", "logo.jpeg")); !os.IsNotExist(err) {
 		t.Error("an oversize upload was left on disk")
 	}
 }
