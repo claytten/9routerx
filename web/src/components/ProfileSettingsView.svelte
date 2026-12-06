@@ -319,6 +319,20 @@
   let samlCert = $state('')
   let samlLoginLabel = $state('Sign in with SAML SSO')
 
+  // White-label branding. The sidebar and login render these, so this card is
+  // the only place the product name and logo are set; an empty value falls back
+  // to the project defaults.
+  let appName = $state('')
+  let appLogoUrl = $state('')
+  let appDescription = $state('')
+  let appTagline = $state('')
+  let loginLogo = $state('')
+  let trayAppName = $state('')
+  let trayIcon = $state('')
+  let logoFileInput: HTMLInputElement | null = $state(null)
+  let isUploadingLogo = $state(false)
+  let logoUploadError = $state('')
+
   // Save states
   let isSavingSettings = $state(false)
   let saveSuccess = $state(false)
@@ -354,6 +368,14 @@
       enableSystemPrompt = !!settings.systemPromptEnabled
       if (typeof settings.systemPromptPrefix === 'string') systemPromptPrefix = settings.systemPromptPrefix
       if (typeof settings.systemPromptSuffix === 'string') systemPromptSuffix = settings.systemPromptSuffix
+      // White-label branding
+      if (typeof settings.appName === 'string') appName = settings.appName
+      if (typeof settings.appLogoUrl === 'string') appLogoUrl = settings.appLogoUrl
+      if (typeof settings.appDescription === 'string') appDescription = settings.appDescription
+      if (typeof settings.appTagline === 'string') appTagline = settings.appTagline
+      if (typeof settings.loginLogo === 'string') loginLogo = settings.loginLogo
+      if (typeof settings.trayAppName === 'string') trayAppName = settings.trayAppName
+      if (typeof settings.trayIcon === 'string') trayIcon = settings.trayIcon
 
       // SSO
       if (settings.authMode === 'oidc' || settings.authMode === 'saml') authMode = settings.authMode
@@ -393,6 +415,13 @@
         enableSystemPrompt = !!s.systemPromptEnabled
         if (typeof s.systemPromptPrefix === 'string') systemPromptPrefix = s.systemPromptPrefix
         if (typeof s.systemPromptSuffix === 'string') systemPromptSuffix = s.systemPromptSuffix
+        if (typeof s.appName === 'string') appName = s.appName
+        if (typeof s.appLogoUrl === 'string') appLogoUrl = s.appLogoUrl
+        if (typeof s.appDescription === 'string') appDescription = s.appDescription
+        if (typeof s.appTagline === 'string') appTagline = s.appTagline
+        if (typeof s.loginLogo === 'string') loginLogo = s.loginLogo
+        if (typeof s.trayAppName === 'string') trayAppName = s.trayAppName
+        if (typeof s.trayIcon === 'string') trayIcon = s.trayIcon
 
         if (s.authMode === 'oidc' || s.authMode === 'saml') authMode = s.authMode
         if (s.oidcIssuerUrl) oidcIssuerUrl = String(s.oidcIssuerUrl)
@@ -521,6 +550,30 @@
     }
   }
 
+  /** Uploads the white-label logo and adopts the URL the gateway stored it
+      under. The upload writes appLogoUrl on the server, so the field is
+      refreshed from the response rather than guessed here. */
+  async function uploadLogoFile(file: File) {
+    isUploadingLogo = true
+    logoUploadError = ''
+    try {
+      const res = await api.uploadLogo(file)
+      appLogoUrl = res.appLogoUrl
+    } catch (err) {
+      logoUploadError = err instanceof Error ? err.message : String(err)
+    } finally {
+      isUploadingLogo = false
+    }
+  }
+  /** Reads the picked file off the input and clears it afterwards, so choosing
+      the same file twice in a row fires change again. The File is captured
+      before the reset: clearing the input drops its files list. */
+  function handleLogoFileSelected(e: Event) {
+    const input = e.target as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (file) uploadLogoFile(file)
+  }
   async function handleSaveAll() {
     if (isSavingSettings) return
     const loginRevision = requireLoginRevision
@@ -546,6 +599,13 @@
         systemPromptEnabled: enableSystemPrompt,
         systemPromptPrefix,
         systemPromptSuffix,
+        appName: appName.trim(),
+        appLogoUrl: appLogoUrl.trim(),
+        appDescription: appDescription.trim(),
+        appTagline: appTagline.trim(),
+        loginLogo: loginLogo.trim(),
+        trayAppName: trayAppName.trim(),
+        trayIcon: trayIcon.trim(),
         authMode,
         oidcIssuerUrl,
         oidcClientId,
@@ -1481,6 +1541,87 @@
           ></textarea>
         </div>
       </div>
+    </Card>
+    <!-- SECTION: White-label branding. The sidebar and login render these values,
+         so this card is the only place the product name and logo are set. An
+         empty value falls back to the project defaults, which is what an
+         operator who never opens this card keeps. -->
+    <Card padding="md" class="space-y-4">
+      <div class="flex items-center gap-2 pb-2 border-b border-border">
+        <Sliders class="w-4 h-4 text-brand-500" />
+        <h2 class="text-sm font-bold text-text-main">{t('White-label branding')}</h2>
+      </div>
+      <p class="text-xs text-text-muted">{t('Customize the name and logo shown in the dashboard sidebar and login screen. Leave blank to use the 9RouterX defaults.')}</p>
+      <label class="block space-y-1">
+        <span class="text-xs font-medium text-text-main">{t('Application name')}</span>
+        <Input bind:value={appName} placeholder="9RouterX" />
+      </label>
+      <label class="block space-y-1">
+        <span class="text-xs font-medium text-text-main">{t('Logo URL')}</span>
+        <Input bind:value={appLogoUrl} placeholder="https://example.com/logo.png" />
+        <span class="text-[11px] text-text-subtle">{t('An HTTPS URL, or a local absolute path such as /logo.png')}</span>
+      </label>
+      <!-- Upload writes the file into the gateway's own data directory and
+           rewrites the URL above, so an operator with no public host still
+           gets a branded sidebar: the <img> points at this gateway. -->
+      <div class="flex items-center gap-2">
+        <input
+          type="file"
+          accept=".png,.svg,.webp,.jpg,.jpeg,image/png,image/svg+xml,image/webp,image/jpeg"
+          data-save-hint="off"
+          bind:this={logoFileInput}
+          onchange={handleLogoFileSelected}
+          class="hidden"
+        />
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 py-2 text-xs font-medium text-text-main transition-colors hover:border-brand-500/40 disabled:opacity-50"
+          disabled={isUploadingLogo}
+          onclick={() => logoFileInput?.click()}
+        >
+          <Upload class="h-3.5 w-3.5" />
+          {isUploadingLogo ? t('Uploading…') : t('Upload image')}
+        </button>
+        <span class="text-[11px] text-text-subtle">{t('PNG, SVG, WebP or JPEG · max 2 MB')}</span>
+      </div>
+      {#if logoUploadError}
+        <p class="text-[11px] font-medium text-error">{logoUploadError}</p>
+      {/if}
+      {#if appLogoUrl}
+        <div class="flex items-center gap-3 rounded-lg bg-surface-2 p-3">
+          <img src={appLogoUrl} alt={t('Logo preview')} class="h-10 w-10 rounded object-contain" />
+          <span class="text-xs text-text-muted">{t('Preview')}</span>
+        </div>
+      {/if}
+      <label class="block space-y-1">
+        <span class="text-xs font-medium text-text-main">{t('Application description')}</span>
+        <textarea
+          bind:value={appDescription}
+          placeholder={t('A short description shown in the dashboard footer.')}
+          rows="3"
+          class="w-full px-3 py-2 rounded-lg bg-bg border border-border text-xs text-text-main focus:outline-none focus:border-brand-500"
+        ></textarea>
+      </label>
+      <label class="block space-y-1">
+        <span class="text-xs font-medium text-text-main">{t('Tagline')}</span>
+        <Input bind:value={appTagline} placeholder={t('Your gateway, your rules')} />
+        <span class="text-[11px] text-text-subtle">{t('Shown on the login screen beneath the app name.')}</span>
+      </label>
+      <label class="block space-y-1">
+        <span class="text-xs font-medium text-text-main">{t('Login logo URL')}</span>
+        <Input bind:value={loginLogo} placeholder="https://example.com/login-logo.png" />
+        <span class="text-[11px] text-text-subtle">{t('An HTTPS URL, or a local absolute path such as /login-logo.png')}</span>
+      </label>
+      <label class="block space-y-1">
+        <span class="text-xs font-medium text-text-main">{t('Tray app name')}</span>
+        <Input bind:value={trayAppName} placeholder="9RouterX" />
+        <span class="text-[11px] text-text-subtle">{t('Name shown in the system tray companion.')}</span>
+      </label>
+      <label class="block space-y-1">
+        <span class="text-xs font-medium text-text-main">{t('Tray icon URL')}</span>
+        <Input bind:value={trayIcon} placeholder="https://example.com/tray-icon.ico" />
+        <span class="text-[11px] text-text-subtle">{t('An HTTPS URL for the tray companion icon (.ico, .png).')}</span>
+      </label>
     </Card>
     <!-- SECTION: Display. Unit abbreviation, the usage-detail default, an
          advanced-settings disclosure that unfolds the currency rates, the

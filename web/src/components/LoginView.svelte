@@ -33,6 +33,13 @@
   let oidcLoginLabel = $state('Sign in with OIDC')
   let samlConfigured = $state(false)
   let samlLoginLabel = $state('Sign in with SAML SSO')
+  // White-label branding from the auth-status probe. Empty means unset; the
+  // derived display* values fall back to the project defaults.
+  let appName = $state('')
+  let appTagline = $state('')
+  let loginLogo = $state('')
+  let displayAppName = $derived(appName.trim() || '9RouterX')
+  let displayLoginLogo = $derived(loginLogo.trim() || '/android-chrome-192x192.png')
   let mustChange = $state(false)
   let totpRequired = $state(false)
   let totpCode = $state('')
@@ -85,6 +92,9 @@
         oidcLoginLabel = data.oidcLoginLabel || 'Sign in with OIDC'
         samlConfigured = data.samlConfigured === true
         samlLoginLabel = data.samlLoginLabel || 'Sign in with SAML SSO'
+        appName = typeof data.appName === 'string' ? data.appName : ''
+        appTagline = typeof data.appTagline === 'string' ? data.appTagline : ''
+        loginLogo = typeof data.loginLogo === 'string' ? data.loginLogo : ''
         // The form only exists once hasPassword has left null, so focus it as
         // soon as the state that reveals it has been applied.
         tick().then(focusPasswordField)
@@ -249,8 +259,8 @@
   <!-- Thin top header -->
   <header class="relative z-10 flex items-center justify-between px-4 sm:px-6 h-14 shrink-0">
     <div class="flex items-center gap-2.5 min-w-0">
-      <img src="/android-chrome-192x192.png" alt="" class="size-6 object-contain" />
-      <span class="font-headline font-bold tracking-tight text-[15px]">{t('9RouterX')}</span>
+      <img src={displayLoginLogo} alt={displayAppName} class="size-6 object-contain" />
+      <span class="font-headline font-bold tracking-tight text-[15px]">{displayAppName}</span>
       {#if version}
         <span class="hidden sm:inline font-code text-[11px] text-[var(--9x-ink)]/40">v{version}</span>
       {/if}
@@ -275,9 +285,12 @@
           <div class="gl-panel" class:gl-shake={errorMessage}>
             <!-- Lockup -->
             <div class="flex items-center gap-2.5 mb-5">
-              <img src="/android-chrome-192x192.png" alt="9RouterX" class="size-7 object-contain" />
+              <img src={displayLoginLogo} alt={displayAppName} class="size-7 object-contain" />
               <span class="font-code text-[10px] tracking-[0.18em] text-[var(--9x-ink)]/40">{t('9R Next Go Generation')}</span>
             </div>
+            {#if appTagline.trim()}
+              <p class="font-code text-[11px] text-[var(--9x-ink)]/55 mb-4 -mt-2 tracking-wide">{appTagline.trim()}</p>
+            {/if}
 
             <!-- Text-scramble decode on first appearance (spec 2.5.4); the
                  action only rewrites text node values, so the accent span
@@ -458,7 +471,7 @@
             </a>
             <!-- Mobile: pills move under the panel; neutral line instead of the keyboard hint -->
             <p class="md:hidden font-code text-[10px] text-[var(--9x-ink)]/40 text-center mt-4 tracking-[0.14em]">
-              9RouterX &middot; 9R Next Go Generation
+              {displayAppName} &middot; 9R Next Go Generation
             </p>
           </div>
       {/if}

@@ -31,6 +31,8 @@
     updateInfo = $bindable(null),
     hiddenNav,
     navOrder,
+    brandName,
+    brandLogo,
   }: {
     activeTab: ActiveTab
     navigate?: (tab: ActiveTab, replace?: boolean) => void
@@ -44,12 +46,14 @@
     updateInfo?: SystemVersionInfo | null
     hiddenNav?: string[]
     navOrder?: string[]
+    /** White-label branding from settings; blank falls back to the project defaults. */
+    brandName?: string
+    brandLogo?: string
   } = $props()
   let version = $state<string>(__APP_VERSION__ || '')
-  // Branding is locked to 9RouterX: the former white-label customization card
-  // was removed, so the sidebar renders fixed brand values.
-  const displayBrandName = '9RouterX'
-  const displayBrandLogo = '/android-chrome-192x192.png'
+  // An operator who never sets branding keeps the project name and logo.
+  let displayBrandName = $derived(brandName?.trim() || '9RouterX')
+  let displayBrandLogo = $derived(brandLogo?.trim() || '/android-chrome-192x192.png')
   const INSTALL_CMD = '9routerx update'
   let copied = $state(false)
 
