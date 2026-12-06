@@ -143,6 +143,7 @@ func (h *DashboardHandler) HandleUpdateSettings(w http.ResponseWriter, r *http.R
 	applyAccountsBlacklistTTLUpdate(updates)
 	applyKeysAutopruneTTLUpdate(updates)
 	applyToolLoopWatchUpdate(updates)
+	applyWhitelabelUpdate(updates)
 
 	// Auto-ping schedules are merged against the stored value rather than
 	// written through: a client that sends only `connections` would otherwise
@@ -161,9 +162,13 @@ func (h *DashboardHandler) HandleUpdateSettings(w http.ResponseWriter, r *http.R
 	h.recordAudit(r, AuditActionUpdateSettings, "",
 		map[string]any{"keys": auditSettingsKeys(current)},
 		map[string]any{"keys": auditSettingsKeys(updates)})
+	previousLogo, clearLogo := logoClearedByUpdate(h, updates)
 	if err := h.Repo.UpdateSettingsRaw(updates); err != nil {
 		handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if clearLogo {
+		removeUploadedLogo(previousLogo)
 	}
 
 	// FASE 10.3: a global hidden-models write rides this partial update. The
@@ -553,6 +558,7 @@ func sanitizeSettings(raw map[string]any) map[string]any {
 	}
 	sanitizeNavVisibility(out)
 	sanitizeDisplayCurrency(out)
+	sanitizeWhitelabel(out)
 	out["hasPassword"] = hasPassword
 	return out
 }

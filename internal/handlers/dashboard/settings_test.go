@@ -726,3 +726,77 @@ func TestHandleImportDatabase_ClientContract(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingsWhitelabelTrimmedAndInvalidCleared(t *testing.T) {
+	repo, cleanup := setupSettingsTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	put := func(body string) map[string]any {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT %s: status = %d: %s", body, rec.Code, rec.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode PUT response: %v", err)
+		}
+		return out
+	}
+
+	out := put(`{"appName":"  Acme  "}`)
+	if out["appName"] != "Acme" {
+		t.Errorf("appName = %v, want trimmed Acme", out["appName"])
+	}
+	raw, err := repo.GetSettingsRaw()
+	if err != nil {
+		t.Fatalf("read raw: %v", err)
+	}
+	if raw["appName"] != "Acme" {
+		t.Errorf("stored appName = %v, want Acme", raw["appName"])
+	}
+
+	put(`{"appName":42}`)
+	raw, err = repo.GetSettingsRaw()
+	if err != nil {
+		t.Fatalf("read raw: %v", err)
+	}
+	if v, ok := raw["appName"]; !ok || v != nil {
+		t.Errorf("stored appName = %v (present=%v), want explicit null", v, ok)
+	}
+}
+
+func TestSettingsGetDropsHandWrittenInvalidWhitelabel(t *testing.T) {
+	repo, cleanup := setupSettingsTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	if err := repo.UpdateSettingsRaw(map[string]any{
+		"appName":    42,
+		"appLogoUrl": "http://insecure.example/logo.png",
+		"appTagline": "  padded tagline  ",
+	}); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode GET: %v", err)
+	}
+	if _, ok := out["appName"]; ok {
+		t.Errorf("GET returned invalid appName %v", out["appName"])
+	}
+	if _, ok := out["appLogoUrl"]; ok {
+		t.Errorf("GET returned invalid appLogoUrl %v", out["appLogoUrl"])
+	}
+	if out["appTagline"] != "padded tagline" {
+		t.Errorf("appTagline = %v, want trimmed", out["appTagline"])
+	}
+}
