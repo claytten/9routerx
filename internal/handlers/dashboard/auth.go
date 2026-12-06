@@ -294,6 +294,9 @@ func (h *DashboardHandler) HandleAuthStatus(w http.ResponseWriter, r *http.Reque
 		"samlName":       samlName,
 		"samlEmail":      samlEmail,
 		"samlLogin":      samlLogin,
+		"appName":        stringOr(raw, "appName", ""),
+		"appTagline":     stringOr(raw, "appTagline", ""),
+		"loginLogo":      stringOr(raw, "loginLogo", ""),
 	})
 }
 

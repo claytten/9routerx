@@ -454,3 +454,39 @@ func TestHandleAuthLogout_NoSessionIsNoRevocation(t *testing.T) {
 		t.Error("anonymous logout must not persist a revocation floor")
 	}
 }
+
+func TestHandleAuthStatus_BrandingFields(t *testing.T) {
+	authTestEnv(t)
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+	h := NewDashboardHandler(repo)
+
+	get := func() map[string]any {
+		rec := httptest.NewRecorder()
+		h.HandleAuthStatus(rec, httptest.NewRequest(http.MethodGet, "/api/auth/status", nil))
+		var status map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+			t.Fatalf("decode status: %v", err)
+		}
+		return status
+	}
+
+	status := get()
+	for _, k := range []string{"appName", "appTagline", "loginLogo"} {
+		if v, ok := status[k]; !ok || v != "" {
+			t.Errorf("unset %s = %v (present=%v), want empty string", k, v, ok)
+		}
+	}
+
+	if err := repo.UpdateSettingsRaw(map[string]any{
+		"appName":    "Acme",
+		"appTagline": "Ship faster",
+		"loginLogo":  "https://example.com/logo.png",
+	}); err != nil {
+		t.Fatalf("seed branding: %v", err)
+	}
+	status = get()
+	if status["appName"] != "Acme" || status["appTagline"] != "Ship faster" || status["loginLogo"] != "https://example.com/logo.png" {
+		t.Errorf("branding fields = %v/%v/%v", status["appName"], status["appTagline"], status["loginLogo"])
+	}
+}
