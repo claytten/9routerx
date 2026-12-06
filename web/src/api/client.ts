@@ -117,6 +117,27 @@ export interface ModelCaps {
   free?: boolean
 }
 
+/** One model the inventory reports: what `/v1/models` publishes, and whether it is switched off. */
+export interface ModelInventoryEntry {
+  id: string
+  name?: string
+  custom?: boolean
+  disabled: boolean
+}
+/** One publisher group in the inventory: a provider alias, or the synthetic combos bucket. */
+export interface ModelInventoryProvider {
+  /** The storage alias the disabled list is written under. */
+  provider: string
+  /** The canonical provider id; differs from `provider` for aliased providers. */
+  id: string
+  /** "combos" for the synthetic combo group; absent for a provider group. */
+  kind?: 'combos' | string
+  label?: string
+  connected: boolean
+  active: boolean
+  models: ModelInventoryEntry[]
+}
+
 /**
  * A model the gateway has confirmed is gone upstream.
  *
@@ -2054,6 +2075,7 @@ export const api = {
       `/api/models/caps?provider=${encodeURIComponent(provider)}`
     ),
   getDisabledModels: () => request<Record<string, unknown>>('/api/models/disabled'),
+  getModelInventory: () => request<{ providers: ModelInventoryProvider[] }>('/api/models/inventory'),
   saveCustomModel: (key: string, value: unknown) =>
     request<{ success: boolean }>('/api/models/custom', {
       method: 'POST',

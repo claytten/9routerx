@@ -261,6 +261,7 @@ func RegisterRoutes(r chi.Router, h *DashboardHandler) {
 		r.Delete("/models/custom/{key}", h.HandleDeleteCustomModel)
 		r.Delete("/models/custom/*", h.HandleDeleteCustomModel)
 		r.Get("/models/disabled", h.HandleGetDisabledModels)
+		r.Get("/models/inventory", h.HandleGetModelInventory)
 		r.Put("/models/disabled/{provider}", h.HandleSaveDisabledModels)
 		r.Post("/models/auto-disable", h.HandleAutoDisableModels)
 		r.Get("/models/health", h.HandleGetModelHealth)

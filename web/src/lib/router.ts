@@ -4,6 +4,7 @@ export type ActiveTab =
   | 'endpoint'
   | 'connections'
   | 'combos'
+  | 'models'
   | 'analytics'
   | 'quota'
   | 'token-saver'
@@ -40,6 +41,7 @@ export const TAB_ROUTES: Record<ActiveTab, string> = {
   endpoint: '/dashboard/endpoint',
   connections: '/dashboard/providers',
   combos: '/dashboard/combos',
+  models: '/dashboard/models',
   analytics: '/dashboard/usage',
   quota: '/dashboard/quota',
   'token-saver': '/dashboard/token-saver',
@@ -89,6 +91,10 @@ const ROUTE_TO_TAB: Record<string, ActiveTab> = {
   // combos
   '/dashboard/combos': 'combos',
   '/combos': 'combos',
+
+  // models: aggregate control over what /v1/models publishes
+  '/dashboard/models': 'models',
+  '/models': 'models',
 
   // usage / analytics
   '/dashboard/usage': 'analytics',
@@ -267,6 +273,7 @@ export function pathToTab(pathname: string): ActiveTab {
   if (normalized.includes('quota')) return 'quota'
   if (normalized.includes('usage') || normalized.includes('analytics')) return 'analytics'
   if (normalized.includes('combos')) return 'combos'
+  if (normalized.includes('models')) return 'models'
   if (normalized.includes('providers') || normalized.includes('connections')) return 'connections'
   if (normalized.includes('keys')) return 'endpoint'
   if (normalized.includes('security')) return 'security'
