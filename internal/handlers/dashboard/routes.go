@@ -6,6 +6,7 @@ import (
 
 	"9routerx/proxy/internal/db"
 	"9routerx/proxy/internal/freeresilience"
+	"9routerx/proxy/internal/handlers/chat"
 	"9routerx/proxy/internal/handlers/shared"
 	"9routerx/proxy/internal/middleware"
 	"9routerx/proxy/internal/modelhealth"
@@ -66,6 +67,9 @@ type DashboardHandler struct {
 	// Held here so the health panel reports what the chain would act on.
 	// Nil when the handler was built outside a boot.
 	FreeResilience *freeresilience.Tracker
+	// ChatH is the engine's chat handler the playground dispatches through.
+	// Nil outside a boot → HandlePlaygroundChat answers 503.
+	ChatH *chat.ChatHandler
 }
 
 // NewDashboardHandler initializes a DashboardHandler with the provided Repo.
@@ -166,6 +170,9 @@ func RegisterRoutes(r chi.Router, h *DashboardHandler) {
 		r.Post("/proxy-pools/{id}/harvest", h.HandleHarvestProxyPool)
 		// N18b: the model comparison arena (mirrored in the real router).
 		r.Post("/arena/run", h.HandleArenaRun)
+		// Playground: dashboard-session chat turn through the production
+		// dispatch path (mirrored in the real router).
+		r.Post("/playground/chat", h.HandlePlaygroundChat)
 		// B/C: generic web-login + profile reset (mirrored in the real router).
 		r.Post("/providers/{id}/browser-login", h.HandleProviderWebBrowserLogin)
 		r.Post("/providers/{id}/import-chrome", h.HandleProviderWebImportChrome)

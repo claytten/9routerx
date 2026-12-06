@@ -30,6 +30,7 @@ export type ActiveTab =
   | 'audit-log'
   | 'plans'
   | 'jailbreak'
+  | 'playground'
   | 'free-tier'
   | 'webexec'
   | 'webhooks'
@@ -63,6 +64,7 @@ export const TAB_ROUTES: Record<ActiveTab, string> = {
   'audit-log': '/dashboard/audit-log',
   plans: '/dashboard/plans',
   jailbreak: '/dashboard/jailbreak',
+  playground: '/dashboard/playground',
   'free-tier': '/dashboard/free-tier',
   webexec: '/dashboard/webexec',
   webhooks: '/dashboard/webhooks',
@@ -193,6 +195,8 @@ const ROUTE_TO_TAB: Record<string, ActiveTab> = {
   '/plans': 'plans',
   '/dashboard/jailbreak': 'jailbreak',
   '/jailbreak': 'jailbreak',
+  '/dashboard/playground': 'playground',
+  '/playground': 'playground',
 
   // free tier: curated catalog of the providers' free tiers
   '/dashboard/free-tier': 'free-tier',

@@ -192,6 +192,11 @@
       description: 'Per-model system-prompt injection and Gemini safety bypass',
       icon: 'masks',
     },
+    playground: {
+      title: 'Playground',
+      description: 'One chat turn through the gateway, no key needed',
+      icon: 'play_circle',
+    },
     settings: {
       title: 'Settings',
       description: 'Manage your preferences',

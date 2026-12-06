@@ -91,6 +91,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { kind: 'link', id: 'security-log', label: 'Security Log', icon: 'security' },
       { kind: 'link', id: 'audit-log', label: 'Audit Log', icon: 'history' },
       { kind: 'link', id: 'jailbreak', label: 'Persona', icon: 'masks' },
+      { kind: 'link', id: 'playground', label: 'Playground', icon: 'play_circle' },
       { kind: 'link', id: 'free-tier', label: 'Free Tier', icon: 'redeem' },
       // The sidebar's icon names are Material Symbols glyphs; 'language' is
       // the globe this entry wants.

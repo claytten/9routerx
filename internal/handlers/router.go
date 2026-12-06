@@ -161,6 +161,9 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 		// Same instance the free-tier fallback chain consults, so the free
 		// provider health panel shows what the chain would act on.
 		dashH.FreeResilience = chatH.FreeResilience
+		// Playground dispatches through the same chat handler the data
+		// plane uses, so a dashboard turn exercises the production path.
+		dashH.ChatH = chatH
 	}
 	ssoH := sso.NewHandler(repo)
 
@@ -174,6 +177,9 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	// only: a route added there alone is reachable in a unit test and 404s on the
 	// real server.
 	r.Get("/api/providers/catalog", dashH.HandleGetProviderCatalog)
+	// Playground chat turn, registered here as well as in
+	// dashboard.RegisterRoutes (tests-only table) — see catalog note above.
+	r.Post("/api/playground/chat", dashH.HandlePlaygroundChat)
 	r.Post("/api/providers/gemini-web/browser-login", dashH.HandleGeminiWebBrowserLogin)
 	// N12: claude-web keeps its dedicated recipe flow (no generic config —
 	// the provider itself stays opt-in behind CLAUDE_WEB_ENABLED).

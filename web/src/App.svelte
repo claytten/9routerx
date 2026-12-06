@@ -391,6 +391,7 @@
     },
     plans: { title: 'Plans', description: 'Per-key quota plans and policy resolution' },
     jailbreak: { title: 'Persona', description: 'Per-model system-prompt injection and Gemini safety bypass' },
+    playground: { title: 'Playground', description: 'One chat turn through the gateway, no key needed' },
     'free-tier': {
       title: 'Free Tier',
       description: 'Curated catalog of provider free tiers, with terms-of-service notes',
@@ -748,6 +749,8 @@
               <LazyView load={() => import('./components/plans/PlansView.svelte')} />
             {:else if activeTab === 'jailbreak'}
               <LazyView load={() => import('./components/JailbreakView.svelte')} />
+            {:else if activeTab === 'playground'}
+              <LazyView load={() => import('./components/PlaygroundView.svelte')} />
             {:else if activeTab === 'free-tier'}
               <FreeTierView />
             {:else if activeTab === 'webexec'}
