@@ -42,8 +42,15 @@ type menu struct {
 func runGUI(actions tray.Actions, port int) error {
 	systray.Run(func() {
 		systray.SetIcon(trayIcon)
-		systray.SetTitle("9RouterX")
-		go runMenu(actions, port)
+		// Branding read is bounded (brandingTimeout per read in branding.go)
+		// and every failure leaves the defaults above, so it cannot stall or
+		// fail tray start.
+		branding := loadTrayBranding(port)
+		if len(branding.Icon) > 0 {
+			systray.SetIcon(branding.Icon)
+		}
+		systray.SetTitle(branding.Title)
+		go runMenu(actions, port, branding.Title)
 	}, func() {
 		// Quit Tray: release the icon and return. Deliberately empty — C4 says
 		// quitting the tray must not touch the gateway, and the daemon has
@@ -60,9 +67,9 @@ func runGUI(actions tray.Actions, port int) error {
 // One second is fast enough that a user who starts the gateway from the CLI
 // sees the menu agree before they can open it, and cheap enough that reading a
 // pid file plus a non-blocking service probe costs nothing.
-func runMenu(actions tray.Actions, port int) {
+func runMenu(actions tray.Actions, port int, title string) {
 	m := &menu{
-		status: systray.AddMenuItem("9RouterX", ""),
+		status: systray.AddMenuItem(title, ""),
 		start:  systray.AddMenuItem("Start Gateway", ""),
 		stop:   systray.AddMenuItem("Stop Gateway", ""),
 		// A real checkbox rather than a "✓ " prefix: the prefix is a picture of
