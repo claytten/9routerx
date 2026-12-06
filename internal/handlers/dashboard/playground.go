@@ -20,9 +20,11 @@ import (
 // and gets the same Chat Completions JSON the public lane would return. The
 // turn reaches it the way the Gemini surface already does
 // (chat/gemini_v1beta.go): a synthetic request through the engine's own
-// HandleChatCompletions. Routing, combo fallback, persona injection, the
-// limiter and usage accounting are therefore the production paths, not a
-// second implementation that can drift.
+// HandleChatCompletions. Routing, combo fallback, persona injection and
+// usage accounting are therefore the production paths, not a second
+// implementation that can drift. A key-scoped turn additionally passes the
+// same KeyPolicy and rate-limit gates as the public lane, in the same order,
+// so the key's ceilings are enforced here, not only measured.
 //
 // Attribution: the picked key travels on the synthetic request's context, the
 // same place RequireApiKey puts it, so the usage row names the key as the
@@ -73,9 +75,11 @@ func (h *DashboardHandler) HandlePlaygroundChat(w http.ResponseWriter, r *http.R
 			handlerutil.WriteJSONError(w, http.StatusBadRequest, "unknown or inactive key")
 			return
 		}
+		// Same contract as middleware.apiKeyExpired: a missing or malformed
+		// stamp never expires (only a restore or hand edit can produce one);
+		// a parseable stamp expires once now is strictly after it.
 		if key.ExpiresAt != nil && *key.ExpiresAt != "" {
-			expires, parseErr := time.Parse(time.RFC3339, *key.ExpiresAt)
-			if parseErr != nil || !time.Now().Before(expires) {
+			if expires, parseErr := time.Parse(time.RFC3339, *key.ExpiresAt); parseErr == nil && time.Now().After(expires) {
 				handlerutil.WriteJSONError(w, http.StatusBadRequest, "expired API key")
 				return
 			}
@@ -111,12 +115,43 @@ func (h *DashboardHandler) HandlePlaygroundChat(w http.ResponseWriter, r *http.R
 	inner.Body = io.NopCloser(bytes.NewReader(encoded))
 	inner.ContentLength = int64(len(encoded))
 	inner.URL.Path = "/v1/chat/completions"
-	inner.Header = inner.Header.Clone()
-	inner.Header.Set("Content-Type", "application/json")
-	// The dashboard session authorised this request; the engine lane would
-	// authorise on a bearer token, which must not leak a dashboard credential
-	// upstream through a header the executor forwards.
-	inner.Header.Del("Authorization")
+	// Fresh headers, not a clone: the dashboard session authorised this
+	// request, and none of its credentials (Authorization, Cookie, API-key or
+	// session headers) may leak upstream through a header an executor forwards.
+	inner.Header = http.Header{"Content-Type": []string{"application/json"}}
 
-	h.ChatH.HandleChatCompletions(w, inner)
+	var dispatch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ChatH.HandleChatCompletions(w, r)
+	})
+	if key != nil {
+		// The gates the public lane runs, in its order (router.go): KeyPolicy
+		// (IP whitelist, endpoint permissions, daily cost, request cap) before
+		// the rate limiter (quota, budget, TPM, RPM/concurrency). Both read
+		// the picked key off the request context. A nil gate means a handler
+		// built outside a boot; the turn then dispatches unenforced, as it did
+		// before the gates were shared.
+		if h.Limiter != nil {
+			dispatch = middleware.RequireRateLimit(h.Limiter, h.playgroundRateDefaults(), h.Repo)(dispatch)
+		}
+		if h.KeyPolicy != nil {
+			dispatch = h.KeyPolicy.Middleware(dispatch)
+		}
+	}
+	dispatch.ServeHTTP(w, inner)
+}
+
+// playgroundRateDefaults mirrors the fallback closure SetupServerRouter hands
+// the public lane: the settings row decides, per request, whether global
+// RPM/TPM/concurrency defaults apply to a key with no limits of its own.
+func (h *DashboardHandler) playgroundRateDefaults() middleware.Defaults {
+	return func() middleware.Limits {
+		if h.Repo == nil {
+			return middleware.Limits{}
+		}
+		d := h.Repo.GetRateLimitDefaults()
+		if !d.Enabled {
+			return middleware.Limits{}
+		}
+		return middleware.Limits{RPM: d.RPM, TPM: d.TPM, Concurrency: d.Concurrency}
+	}
 }

@@ -3103,7 +3103,14 @@ export const api = {
     // One SSE frame per `data:` line: the engine forwards upstream chunks
     // unchanged, so the shape is the OpenAI delta and not a private one.
     const applyFrame = (raw: string) => {
-      const frame = JSON.parse(raw) as Record<string, any>
+      let frame: Record<string, any>
+      try {
+        frame = JSON.parse(raw) as Record<string, any>
+      } catch {
+        // One malformed frame must not kill the stream; a partial frame is
+        // not a turn error, the next chunk still carries the answer.
+        return
+      }
       if (frame?.error) throw new ApiError(formatApiError(frame.error, 'stream error'), res.status)
       if (typeof frame?.model === 'string' && frame.model) model = frame.model
       if (typeof frame?.usage?.total_tokens === 'number') tokens = frame.usage.total_tokens
@@ -3127,20 +3134,28 @@ export const api = {
       }
     }
 
+    const applyLine = (line: string) => {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data:')) return
+      const data = trimmed.slice(5).trim()
+      if (!data || data === '[DONE]') return
+      applyFrame(data)
+    }
+
     try {
       for (;;) {
         const { done, value } = await reader.read()
-        if (done) break
+        if (done) {
+          // Flush the decoder and parse whatever is left: a final frame
+          // without a trailing newline is still a frame.
+          buffer += decoder.decode()
+          for (const line of buffer.split('\n')) applyLine(line)
+          break
+        }
         buffer += decoder.decode(value, { stream: true })
         const lines = buffer.split('\n')
         buffer = lines.pop() || ''
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed.startsWith('data:')) continue
-          const data = trimmed.slice(5).trim()
-          if (!data || data === '[DONE]') continue
-          applyFrame(data)
-        }
+        for (const line of lines) applyLine(line)
       }
     } finally {
       // A stopped turn keeps the text that already arrived: that partial answer

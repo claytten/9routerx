@@ -64,6 +64,10 @@ function stripControlChars(text: string): string {
 export function safeUrl(raw: string): string | null {
   const url = stripControlChars(raw).trim()
   if (!url) return null
+  // Browsers treat `\` as `/` in special-scheme URLs, so `/\host`, `\\host`
+  // and `https:\\host` resolve to another origin while looking relative or
+  // scheme-checked. No legitimate link target needs a backslash; drop it.
+  if (url.includes('\\')) return null
   if (RELATIVE_URL.test(url)) return url
   // Protocol-relative: `//host/path` names another origin, so it is not a
   // relative URL either.

@@ -143,12 +143,13 @@ func SetupRoutes(r interface {
 // RequireDashboardAuth by the server router, which lets a cookie-authenticated
 // browser session, a valid API key or the local CLI token through when login is
 // enabled (upstream dashboardGuard).
-func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) {
+func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler, keyPolicy *middleware.KeyPolicy) {
 	var ts *TokenSaverConfig
 	if chatH != nil {
 		ts = chatH.TokenSaver
 	}
 	dashH := dashboard.NewDashboardHandler(repo, ts)
+	dashH.KeyPolicy = keyPolicy
 	if chatH != nil {
 		dashH.SemanticCache = chatH.SemanticCache
 		// The engine's handler holds the limiter the data plane meters provider
@@ -847,6 +848,10 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 	// a single indexed read on an already-loaded connection, and buys an
 	// operator an off switch that does not require deleting their policies.
 	guardrailSwitch := guardrails.Switch(func() bool { return repo.GetGuardrailsEnabled() })
+	// One KeyPolicy instance for both lanes: its in-memory request windows are
+	// the cap, so a public-lane turn and a playground turn against the same key
+	// must land in the same tracker or each lane gets a full allowance.
+	keyPolicy := middleware.NewKeyPolicy(repo)
 	var engineChatH *chat.ChatHandler
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireApiKey(repo))
@@ -855,7 +860,7 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 		// limiter, in upstream's validateApiKey order — a key over a budget
 		// cap must not consume a queue slot or a rate-limit stamp on its way
 		// to the refusal.
-		r.Use(middleware.RequireKeyPolicies(repo))
+		r.Use(keyPolicy.Middleware)
 		r.Use(middleware.RequireRateLimit(rateLimiter, defaults, repo))
 		r.Use(guardrails.Inbound(guardrailStore, guardrailAudit(repo), guardrailSwitch))
 		engineChatH = SetupRoutes(r, repo, ts)
@@ -898,7 +903,7 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 	// before any traffic, so the cache on that instance never fills.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireDashboardAuth(repo))
-		SetupDashboardRoutes(r, repo, engineChatH)
+		SetupDashboardRoutes(r, repo, engineChatH, keyPolicy)
 	})
 
 	// CLI Tools status is a dashboard read: the SPA calls it with the session

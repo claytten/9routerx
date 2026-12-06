@@ -40,6 +40,10 @@ type DashboardHandler struct {
 	// is optional: a handler built outside a boot (tests, tooling) has none, and
 	// the live usage fields then read zero rather than being invented.
 	Limiter *middleware.RateLimiter
+	// KeyPolicy is the per-key budget gate (daily cost + request cap) shared
+	// with the data plane, so a playground turn against a picked key counts
+	// against the same windows a public-lane request would. Nil outside a boot.
+	KeyPolicy *middleware.KeyPolicy
 	// jailbreakImport fetches prompt collections from GitHub for the preset
 	// library. Nil means the production importer; a test points it at an
 	// httptest server.

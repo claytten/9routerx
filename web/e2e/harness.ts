@@ -62,6 +62,9 @@ export async function startDashboard(port: number, extraEnv: Record<string, stri
     cwd: REPO_ROOT,
     env: {
       ...process.env,
+      // Caller extras first: the pins below must win, or a test could point
+      // DATA_DIR/PORT at the developer's real database or a busy port.
+      ...extraEnv,
       DATA_DIR: dataDir,
       PORT: String(port),
       INITIAL_PASSWORD: PASSWORD,
@@ -70,7 +73,6 @@ export async function startDashboard(port: number, extraEnv: Record<string, stri
       RTK_ENABLED: 'false',
       CAVEMAN_ENABLED: 'false',
       PONYTAIL_ENABLED: 'false',
-      ...extraEnv,
     },
     stdio: 'ignore',
   })

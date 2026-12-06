@@ -38,6 +38,13 @@ describe('safeUrl', () => {
   test('drops a protocol-relative URL, which names another origin', () => {
     expect(safeUrl('//evil.example.com/x')).toBeNull()
   })
+  test('drops a backslash URL a browser resolves to another origin', () => {
+    // Browsers treat `\` as `/` in special-scheme URLs, so `/\host` and
+    // `\\host` name another origin exactly like `//host` does.
+    expect(safeUrl('/\\evil.example.com/phish')).toBeNull()
+    expect(safeUrl('\\\\evil.example.com/phish')).toBeNull()
+    expect(safeUrl('https:\\\\evil.example.com/phish')).toBeNull()
+  })
 
   test('drops an empty URL', () => {
     expect(safeUrl('')).toBeNull()
