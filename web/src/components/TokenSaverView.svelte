@@ -896,9 +896,15 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
   </div>
 
   <Card id="rtk">
-    <div class="flex items-center justify-between mb-2">
-      <h2 class="text-lg font-semibold flex items-center gap-2">
-        <span class="material-symbols-outlined text-primary">bolt</span>{t('Token Saver')}</h2>
+    <!-- Three stages, each labelled: tool output is rewritten before it enters
+         the model's context; context & prompt savers shape the conversation
+         itself; caching answers without calling a provider at all. -->
+    <div class="flex items-center gap-2 pb-1">
+      <span class="material-symbols-outlined text-sm text-primary">terminal</span>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-text-muted"
+        >{t('Tool output')}</span
+      >
+      <span class="h-px flex-1 bg-border"></span>
     </div>
 
     <!-- 1. Compress tool output (RTK) -->
@@ -1266,6 +1272,15 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
         {/if}
       </div>
     {/if}
+
+    <!-- Context & prompt -->
+    <div class="flex items-center gap-2 pt-4 pb-1">
+      <span class="material-symbols-outlined text-sm text-primary">compress</span>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-text-muted"
+        >{t('Context & prompt')}</span
+      >
+      <span class="h-px flex-1 bg-border"></span>
+    </div>
 
     <!-- 2. Compress context (Headroom) -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between py-4 border-t border-border">
@@ -1823,6 +1838,15 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
         </p>
       </div>
     {/if}
+
+    <!-- Caching -->
+    <div class="flex items-center gap-2 pt-4 pb-1">
+      <span class="material-symbols-outlined text-sm text-primary">cached</span>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-text-muted"
+        >{t('Caching')}</span
+      >
+      <span class="h-px flex-1 bg-border"></span>
+    </div>
 
     <!-- 6. Prompt & Response Cache -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-4 mt-4 border-t border-border">
