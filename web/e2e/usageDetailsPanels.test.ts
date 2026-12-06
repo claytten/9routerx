@@ -27,6 +27,47 @@ import { startDashboard } from './harness'
 
 const SLOW = 20_000
 
+/**
+ * The Usage Breakdown table reads `/api/usage/stats`, not the dashboard
+ * payload above. Three model rows cover the three speed-cell states the
+ * column can draw: measured through `avgTps` (the handler's primary field),
+ * measured through the legacy `avgSpeed` fallback, and unmeasured — which
+ * must render as an em dash rather than "0.0 tok/s", so an absent sample
+ * never reads as a slow one.
+ */
+const STATS_FIXTURE = {
+  totalRequests: 60,
+  totalCost: 0.18,
+  byModel: {
+    alpha: {
+      requests: 10,
+      cost: 0.05,
+      promptTokens: 1000,
+      completionTokens: 500,
+      lastUsed: '2026-10-27T05:00:00Z',
+      rawModel: 'alpha',
+      avgTps: 125.0,
+    },
+    beta: {
+      requests: 20,
+      cost: 0.08,
+      promptTokens: 2000,
+      completionTokens: 900,
+      lastUsed: '2026-10-27T04:00:00Z',
+      rawModel: 'beta',
+      avgSpeed: 50.0,
+    },
+    gamma: {
+      requests: 30,
+      cost: 0.05,
+      promptTokens: 3000,
+      completionTokens: 1200,
+      lastUsed: '2026-10-27T03:00:00Z',
+      rawModel: 'gamma',
+    },
+  },
+}
+
 /** Enough days for the heatmap grid to draw more than one week column. */
 const DASHBOARD_FIXTURE = {
   daily: [
@@ -100,6 +141,17 @@ beforeAll(async () => {
       body: JSON.stringify({ details: [], total: 0, limit: 50, offset: 0 }),
     }),
   )
+  // The breakdown table (Overview section) reads this endpoint on its own
+  // slower tick. The fixture carries the byModel map the column renders; the
+  // five-second totals poll (views=none) hits the same route and the frontend
+  // merges totals only, so returning the full shape here is harmless.
+  await app.page.route('**/api/usage/stats**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(STATS_FIXTURE),
+    }),
+  )
   // The heatmap, Node Health and lifetime cards are the three Details panels an
   // unarranged dashboard hides, and the panels start collapsed; both defaults
   // are overridden so the section draws the state the report describes.
@@ -169,6 +221,73 @@ describe('usage details panels', () => {
       await heatmapToggle.click()
       expect(await heatmapToggle.getAttribute('aria-expanded')).toBe('true')
       await cells.first().waitFor({ timeout: SLOW })
+    },
+    SLOW,
+  )
+
+  /** The breakdown table, found by its Avg Speed header so the trend table
+   *  (which has no such column) never matches. */
+  function breakdownTable(page: Dashboard['page']) {
+    return page
+      .getByRole('table')
+      .filter({ has: page.getByRole('button', { name: /Avg Speed/ }) })
+  }
+
+  /** The speed cell of one model row, addressed by its data-label so the
+   *  em dash is not confused with any other dash on the row. */
+  function speedCell(page: Dashboard['page'], model: string) {
+    return page
+      .getByRole('row')
+      .filter({ hasText: model })
+      .locator('td[data-label="Avg Speed"]')
+  }
+
+  test(
+    'the Avg Speed column renders measured tok/s and an em dash for unmeasured rows',
+    async () => {
+      const page = app.page
+      await page.goto(`${app.baseURL}/dashboard/usage`)
+      // Overview is the default section; the breakdown table renders inline
+      // there (no chevron), so the header's arrival is the ready signal.
+      await page.getByRole('button', { name: /Avg Speed/ }).waitFor({ timeout: SLOW })
+
+      // Measured through avgTps → the value with the tok/s unit.
+      await speedCell(page, 'alpha')
+        .filter({ hasText: '125.0 tok/s' })
+        .first()
+        .waitFor({ timeout: SLOW })
+      // Measured through the avgSpeed fallback → same rendering path.
+      await speedCell(page, 'beta')
+        .filter({ hasText: '50.0 tok/s' })
+        .first()
+        .waitFor({ timeout: SLOW })
+      // Unmeasured → em dash, never "0.0 tok/s".
+      expect(await speedCell(page, 'gamma').first().innerText()).toBe('—')
+    },
+    SLOW,
+  )
+
+  test(
+    'clicking the Avg Speed header sorts descending with unmeasured rows last',
+    async () => {
+      const page = app.page
+      await page.goto(`${app.baseURL}/dashboard/usage`)
+      const header = page.getByRole('button', { name: /Avg Speed/ })
+      await header.waitFor({ timeout: SLOW })
+
+      // Seeded default sort is requests descending: gamma(30), beta(20),
+      // alpha(10). Clicking Avg Speed re-sorts to measured-first, unmeasured
+      // last — gamma (no sample) must sink below both measured rows rather
+      // than read as a 0 tok/s measurement.
+      await header.click()
+
+      const rows = breakdownTable(page).locator('tbody tr')
+      // Wait for the re-render the click causes before reading order.
+      await page.waitForTimeout(300)
+      expect(await rows.count()).toBe(3)
+      const order = await rows.allInnerTexts()
+      const names = order.map((text) => text.split('\n')[0].trim())
+      expect(names).toEqual(['alpha', 'beta', 'gamma'])
     },
     SLOW,
   )

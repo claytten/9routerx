@@ -51,6 +51,7 @@
     | 'completionTokens'
     | 'cachedTokens'
     | 'lastUsed'
+    | 'avgTps'
 
   let sortKey = $state<SortKey>('requests')
   let sortDir = $state<'asc' | 'desc'>('desc')
@@ -127,6 +128,10 @@
           return dir * ((a.completionTokens || 0) - (b.completionTokens || 0))
         case 'cachedTokens':
           return dir * ((a.cachedTokens || 0) - (b.cachedTokens || 0))
+        case 'avgTps':
+          // Unmeasured rows read 0, so descending order sinks them to the
+          // bottom instead of splitting the measured rows.
+          return dir * ((speedOf(a) || 0) - (speedOf(b) || 0))
         case 'lastUsed':
           // Timestamps are stored as ISO strings, so a lexical compare is a
           // chronological one. Rows without one (daily windows) sort last
@@ -196,6 +201,13 @@
         : maxMetric
     if (max <= 0) return 0
     return Math.min(1, metricOf(row, metric) / max)
+  }
+
+  // Speed is served as avgTps (the handler's primary field) with avgSpeed as
+  // the legacy fallback; both are null when no perf sample exists, which the
+  // cell renders as an em dash rather than a zero measurement.
+  function speedOf(row: ProcessedUsageRow): number | null {
+    return row.avgTps ?? row.avgSpeed ?? null
   }
 </script>
 
@@ -271,6 +283,12 @@
                 </th>
                 <th class="py-3 px-4" aria-sort={sortKey === 'cachedTokens' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                   <button type="button" class={headerClass('cachedTokens', 'right')} onclick={() => toggleSort('cachedTokens')}>{t('Cached Tokens')}<span class="text-[9px]">{arrow('cachedTokens')}</span>
+                  </button>
+                </th>
+              {/if}
+              {#if tableView === 'model'}
+                <th class="py-3 px-4 hidden md:table-cell" aria-sort={sortKey === 'avgTps' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                  <button type="button" class={headerClass('avgTps', 'right')} onclick={() => toggleSort('avgTps')}>{t('Avg Speed')}<span class="text-[9px]">{arrow('avgTps')}</span>
                   </button>
                 </th>
               {/if}
@@ -352,6 +370,16 @@
                         ></span>
                       {/if}
                     </div>
+                  </td>
+                {/if}
+                {#if tableView === 'model'}
+                  {@const v = speedOf(row)}
+                  <td data-label={t('Avg Speed')} class="py-3 px-4 text-right font-mono hidden md:table-cell">
+                    {#if v !== null && v > 0}
+                      <span class="text-brand-500">{v.toFixed(1)} tok/s</span>
+                    {:else}
+                      <span class="text-text-muted">—</span>
+                    {/if}
                   </td>
                 {/if}
                 <td data-label={t('Last Used')} class="py-3 px-4 text-right text-text-muted whitespace-nowrap text-[11px] hidden md:table-cell">

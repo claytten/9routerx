@@ -94,6 +94,112 @@ func TestGetModelLatency(t *testing.T) {
 	}
 }
 
+// seedPerfRowAt writes one requestDetails row with an explicit timestamp and
+// status, for the cases the success/timestamp-hardcoded seedPerfRow cannot
+// cover: an error-status row and a row outside the period cutoff.
+func seedPerfRowAt(t *testing.T, database *sql.DB, id, timestamp, status, payload string) {
+	t.Helper()
+	if _, err := database.Exec(
+		`INSERT INTO requestDetails (id, timestamp, provider, model, connectionId, status, data)
+		 VALUES (?, ?, 'ds', 'deepseek-chat', 'conn-1', ?, ?)`,
+		id, timestamp, status, payload,
+	); err != nil {
+		t.Fatalf("seed %s: %v", id, err)
+	}
+}
+
+// GetRequestDetailPerfSince filters the ring the tok/s breakdown reads. A sort
+// over that column treats every row as a measured speed, so the cases that
+// matter are the ones that would put an unmeasured number in it: a failed
+// request, a request outside the period, and a payload that is not JSON.
+func TestGetRequestDetailPerfSince(t *testing.T) {
+	database, err := OpenDatabase(filepath.Join(t.TempDir(), "perf-since.sqlite"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = database.Close() }()
+	if err := EnsureCoreSchema(database); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	// 100 tokens over a 0.8s stream: the honest ~125 tok/s the handler folds.
+	seedPerfRowAt(t, database, "in", "2026-10-06T02:00:00Z", "success",
+		`{"latency":{"ttft":200,"total":1000},"tokens":{"completion_tokens":100}}`)
+	// A failed request with tokens: it produced no measured speed.
+	seedPerfRowAt(t, database, "err", "2026-10-06T02:00:00Z", "error",
+		`{"latency":{"ttft":200,"total":1000},"tokens":{"completion_tokens":100}}`)
+	// A successful request outside the period.
+	seedPerfRowAt(t, database, "old", "2026-10-01T02:00:00Z", "success",
+		`{"latency":{"ttft":200,"total":1000},"tokens":{"completion_tokens":100}}`)
+	// completion_tokens absent: output_tokens is the fallback.
+	seedPerfRowAt(t, database, "fallback", "2026-10-06T02:00:00Z", "ok",
+		`{"latency":{"ttft":200,"total":1000},"tokens":{"output_tokens":100}}`)
+	// A payload that is not JSON reads as no observation.
+	seedPerfRowAt(t, database, "broken", "2026-10-06T02:00:00Z", "success", `not json`)
+
+	repo := NewRepo(database)
+	perf := func(since string) []RequestDetailPerfRow {
+		t.Helper()
+		rows, err := repo.GetRequestDetailPerfSince(since)
+		if err != nil {
+			t.Fatalf("GetRequestDetailPerfSince(%q): %v", since, err)
+		}
+		return rows
+	}
+
+	// Whole ring (no cutoff): every successful/ok request is returned — the
+	// error-status row is the only one excluded. The broken-JSON row is a
+	// success, so it is returned but reads as no observation (all fields zero).
+	all := perf("")
+	if len(all) != 4 {
+		t.Fatalf("whole ring = %d rows, want 4 (only the error-status row excluded): %+v", len(all), all)
+	}
+	measured := 0
+	for _, r := range all {
+		if r.CompletionTokens == 100 || r.OutputTokens == 100 {
+			measured++
+		}
+	}
+	if measured != 3 {
+		t.Errorf("rows carrying tokens = %d, want 3 (the broken-JSON row carries none)", measured)
+	}
+
+	// The period cutoff excludes the older row and keeps the newer ones.
+	since := perf("2026-10-06T00:00:00Z")
+	if len(since) != 3 {
+		t.Errorf("since cutoff = %d rows, want 3 (older row excluded): %+v", len(since), since)
+	}
+	// A cutoff before every row includes the older one too.
+	if earlier := perf("2026-09-30T00:00:00Z"); len(earlier) != 4 {
+		t.Errorf("earlier cutoff = %d rows, want 4 (older row now included): %+v", len(earlier), earlier)
+	}
+}
+
+// A broken-JSON payload reads as no observation rather than taking the whole
+// read down: the row is a successful request, so it is returned with every
+// number zero and the tok/s fold skips it.
+func TestGetRequestDetailPerfSinceBrokenJSONOnly(t *testing.T) {
+	database, err := OpenDatabase(filepath.Join(t.TempDir(), "perf-broken.sqlite"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = database.Close() }()
+	if err := EnsureCoreSchema(database); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	seedPerfRow(t, database, "broken", "oc", "broken", `not json at all`)
+
+	rows, err := NewRepo(database).GetRequestDetailPerfSince("")
+	if err != nil {
+		t.Fatalf("GetRequestDetailPerfSince: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1 (a successful request is returned)", len(rows))
+	}
+	if rows[0].TotalMs != 0 || rows[0].TTFTMs != 0 || rows[0].CompletionTokens != 0 {
+		t.Errorf("broken payload read as an observation: %+v, want all zeros", rows[0])
+	}
+}
+
 // An empty ring aggregates to nothing rather than to an error, so a fresh
 // install's sort dropdown degrades to "no measurements".
 func TestGetModelLatencyEmptyRing(t *testing.T) {
