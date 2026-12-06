@@ -43,6 +43,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://localhost:20128',
+      '/uploads': 'http://localhost:20128',
       '/v1': 'http://localhost:20128',
       '/usage': 'http://localhost:20128',
       '/translator': 'http://localhost:20128',
