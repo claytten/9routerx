@@ -137,6 +137,7 @@
   let adhdEnabled = $state(false)
   let adhdLevel = $state('full')
   let antislopLevel = $state('off')
+  let reaAllowEnabled = $state(false)
   let semanticCacheEnabled = $state(false)
   let semanticCacheTTL = $state('1440')
   let semanticCacheMaxEntries = $state('1000')
@@ -271,6 +272,7 @@
       if (typeof settings.adhdEnabled === 'boolean') adhdEnabled = settings.adhdEnabled
       if (typeof settings.adhdLevel === 'string' && settings.adhdLevel) adhdLevel = settings.adhdLevel
       if (typeof settings.antislopLevel === 'string' && settings.antislopLevel) antislopLevel = settings.antislopLevel
+      if (typeof settings.reaAllowEnabled === 'boolean') reaAllowEnabled = settings.reaAllowEnabled
       if (typeof settings.semanticCacheEnabled === 'boolean') semanticCacheEnabled = settings.semanticCacheEnabled
       if (typeof settings.semanticCacheTTL === 'number' && settings.semanticCacheTTL > 0) semanticCacheTTL = String(settings.semanticCacheTTL)
       if (typeof settings.semanticCacheMaxEntries === 'number' && settings.semanticCacheMaxEntries > 0) semanticCacheMaxEntries = String(settings.semanticCacheMaxEntries)
@@ -751,6 +753,11 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
   function handleSelectAntislopLevel(levelId: string) {
     antislopLevel = levelId
     patchSetting({ antislopLevel: levelId })
+  }
+
+  function handleToggleReaAllow(value: boolean) {
+    reaAllowEnabled = value
+    patchSetting({ reaAllowEnabled: value })
   }
 
   function copyInstallCommand() {
@@ -1838,6 +1845,28 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
         </p>
       </div>
     {/if}
+
+    <!-- REA allow (morluto/rea) -->
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-4 mt-4 border-t border-border">
+      <div class="min-w-0 flex-1">
+        <p class="font-medium">
+          {t('REA allow')}{' '}
+          <a
+            href="https://github.com/morluto/rea"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-xs font-normal text-primary underline hover:opacity-80"
+          >{t('(morluto/rea)')}</a>
+        </p>
+        <p class="text-xs text-text-muted mt-0.5">{t('Replaces the built-in security-policy paragraphs with REA reverse-engineering guidance and injects it into requests that carry none.')}</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <Toggle
+          checked={reaAllowEnabled}
+          onChange={() => handleToggleReaAllow(!reaAllowEnabled)}
+        />
+      </div>
+    </div>
 
     <!-- Caching -->
     <div class="flex items-center gap-2 pt-4 pb-1">

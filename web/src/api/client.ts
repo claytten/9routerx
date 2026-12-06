@@ -452,6 +452,8 @@ export interface Settings {
   enableObservability?: boolean
   /** Global system prompt: prefix leads the system prompt, suffix ends it. */
   systemPromptEnabled?: boolean
+  /** Replace built-in safety-policy paragraphs with REA reverse-engineering guidance. */
+  reaAllowEnabled?: boolean
   systemPromptPrefix?: string
   systemPromptSuffix?: string
   outboundProxyEnabled?: boolean
