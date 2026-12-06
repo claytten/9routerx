@@ -1671,9 +1671,20 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 			}
 		}
 	}
+	// REA allow: replace upstream safety-policy paragraphs with REA
+	// reverse-engineering guidance, then ensure the guidance is present in
+	// the wire system prompt. Runs after the persona prompts (it does not
+	// rewrite them) and before Headroom (so Headroom never sees text this
+	// pass replaces).
+	if h.TokenSaver.ReaAllowEnabled() {
+		format := tokensaver.DetectReaFormat(out, claudeNative)
+		if next, did := tokensaver.ApplyReaAllow(out, format); did {
+			out = next
+		}
+	}
 	// Headroom runs after the in-process savers and before the GLOBAL prompt.
 	// It therefore DOES receive the style prompts injected above (caveman,
-	// ponytail, adhd, antislop) as part of the messages it forwards, and it
+	// ponytail, adhd, antislop, REA) as part of the messages it forwards, and it
 	// also sees RTK-compressed tool output — the double-compress path is
 	// deliberate: every guard still runs, so the only cost is compounding
 	// lossiness. What it never sees is the global prefix/suffix prompt added
