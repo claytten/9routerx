@@ -36,6 +36,7 @@ type TokenSaverConfig struct {
 		systemPromptEnabled     bool
 	systemPromptPrefix      string
 	systemPromptSuffix      string
+	reaAllowEnabled         bool
 	injectionGuardEnabled   bool
 	semanticCacheEnabled    bool
 	semanticCacheTTL        int
@@ -82,6 +83,7 @@ func NewTokenSaverConfig(rtk, caveman, ponytail bool) *TokenSaverConfig {
 		systemPromptEnabled:     false,
 		systemPromptPrefix:      "",
 		systemPromptSuffix:      "",
+		reaAllowEnabled:         false,
 		injectionGuardEnabled:   true, // on by default; toggle via settings
 		// Off by default. The URL is a default the panel fills in, not a
 		// decision, so it starts "not configured" and stays that way until an
@@ -235,6 +237,20 @@ func (c *TokenSaverConfig) SetSystemPrompt(enabled bool, prefix, suffix string) 
 	c.systemPromptEnabled = enabled
 	c.systemPromptPrefix = prefix
 	c.systemPromptSuffix = suffix
+}
+
+// ReaAllowEnabled reports whether REA allow mode is on.
+func (c *TokenSaverConfig) ReaAllowEnabled() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.reaAllowEnabled
+}
+
+// SetReaAllow toggles REA allow mode.
+func (c *TokenSaverConfig) SetReaAllow(v bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reaAllowEnabled = v
 }
 
 // InjectionGuardEnabled reports whether the prompt-injection detector is on.
@@ -412,6 +428,7 @@ func (c *TokenSaverConfig) UpdateFromSettings(s *db.SettingsData) {
 		c.systemPromptEnabled = s.SystemPromptEnabled
 	c.systemPromptPrefix = s.SystemPromptPrefix
 	c.systemPromptSuffix = s.SystemPromptSuffix
+	c.reaAllowEnabled = s.ReaAllowEnabled
 	c.semanticCacheEnabled = s.SemanticCacheEnabled
 	if s.SemanticCacheTTL > 0 {
 		c.semanticCacheTTL = s.SemanticCacheTTL

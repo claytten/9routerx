@@ -122,6 +122,10 @@ type SettingsData struct {
 	SystemPromptEnabled     bool            `json:"systemPromptEnabled"`
 	SystemPromptPrefix      string          `json:"systemPromptPrefix,omitempty"`
 	SystemPromptSuffix      string          `json:"systemPromptSuffix,omitempty"`
+	// ReaAllowEnabled swaps the provider's safety-policy preamble for the
+	// REA allow-mode prompt. Off by default: it rewrites request content, so
+	// the operator turns it on.
+	ReaAllowEnabled         bool            `json:"reaAllowEnabled"`
 	HeadroomUrl             string          `json:"headroomUrl"`
 	// HeadroomEnabled is the master switch for in-flight compression. It is
 	// separate from HeadroomUrl because the URL has a default the panel fills
@@ -275,6 +279,7 @@ func DefaultSettings() *SettingsData {
 		SystemPromptEnabled:     false,
 		SystemPromptPrefix:      "",
 		SystemPromptSuffix:      "",
+		ReaAllowEnabled:         false,
 		HeadroomUrl:             "http://localhost:8787",
 		HeadroomKompress:        true,
 		HeadroomTimeoutMs:       3000,

@@ -165,6 +165,9 @@ func applyPromptSettings(s *SettingsData, raw map[string]any) {
 	if v, ok := raw["systemPromptEnabled"].(bool); ok {
 		s.SystemPromptEnabled = v
 	}
+	if v, ok := raw["reaAllowEnabled"].(bool); ok {
+		s.ReaAllowEnabled = v
+	}
 	if v := handlerutil.GetString(raw, "systemPromptPrefix"); v != "" {
 		s.SystemPromptPrefix = v
 	}
