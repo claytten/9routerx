@@ -77,7 +77,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { kind: 'link', id: 'endpoint', label: 'Endpoint & Key', icon: 'api' },
       { kind: 'link', id: 'connections', label: 'Providers', icon: 'dns' },
       { kind: 'link', id: 'combos', label: 'Combo & Vision Adapter', icon: 'layers' },
-      { kind: 'link', id: 'models', label: 'Models', icon: 'tune' },
       { kind: 'link', id: 'analytics', label: 'Usage', icon: 'bar_chart' },
       { kind: 'link', id: 'quota', label: 'Quota Tracker', icon: 'data_usage' },
       { kind: 'link', id: 'token-saver', label: 'Token Saver', icon: 'savings' },
@@ -88,6 +87,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'advanced-features',
     label: 'Advanced Features',
     entries: [
+      { kind: 'link', id: 'models', label: 'Models', icon: 'tune' },
       { kind: 'link', id: 'security', label: 'Security', icon: 'shield_lock' },
       { kind: 'link', id: 'security-log', label: 'Security Log', icon: 'security' },
       { kind: 'link', id: 'audit-log', label: 'Audit Log', icon: 'history' },
