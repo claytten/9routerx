@@ -411,6 +411,7 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	r.Patch("/api/settings", dashH.HandleUpdateSettings)
 	r.Put("/settings", dashH.HandleUpdateSettings)
 	r.Patch("/settings", dashH.HandleUpdateSettings)
+	r.Post("/api/settings/logo", dashH.HandleUploadLogo)
 
 	// Update check (dashboard banner). Serves the updater's in-memory cache —
 	// the SPA calls it once per dashboard session and the answer is instant
@@ -672,10 +673,12 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 	r.Get("/login", webH.ServeHTTP)
 	// Dashboard pages require the login session when requireLogin is on; the
 	// guard redirects browsers to /login (upstream dashboardGuard).
+	uploadsH := dashboard.NewDashboardHandler(repo)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireDashboardPage(repo))
 		r.Get("/dashboard", webH.ServeHTTP)
 		r.Get("/dashboard/*", webH.ServeHTTP)
+		r.Get("/uploads/*", uploadsH.HandleServeUploads)
 	})
 	r.Get("/media", webH.ServeHTTP)
 	r.Get("/media-providers/*", webH.ServeHTTP)
