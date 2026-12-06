@@ -100,7 +100,24 @@ func resolveTrayIconURL(base, raw string) (string, bool) {
 }
 
 func downloadTrayIcon(client *http.Client, iconURL string) []byte {
-	resp, err := client.Get(iconURL)
+	if client == nil {
+		client = &http.Client{Timeout: brandingTimeout}
+	}
+	// Follow redirects only from an https icon to the same host over https:
+	// a redirect is the one path where a vetted icon URL could otherwise
+	// steer the tray at an arbitrary scheme or internal host.
+	c := *client
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) == 0 {
+			return http.ErrUseLastResponse
+		}
+		first := via[0].URL
+		if first.Scheme != "https" || req.URL.Scheme != "https" || req.URL.Host != first.Host || req.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	resp, err := c.Get(iconURL)
 	if err != nil {
 		return nil
 	}

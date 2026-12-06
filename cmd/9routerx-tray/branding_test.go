@@ -160,6 +160,34 @@ func TestLoadTrayBrandingFromHTTPSIcon(t *testing.T) {
 	}
 }
 
+func TestLoadTrayBrandingIconRedirectRejected(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "plain-icon-bytes")
+	}))
+	t.Cleanup(plain.Close)
+
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/settings":
+			fmt.Fprintf(w, `{"trayAppName":"Acme","trayIcon":%q}`, srv.URL+"/icon.ico")
+		case "/icon.ico":
+			http.Redirect(w, r, plain.URL+"/icon.ico", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	got := loadTrayBrandingFrom(srv.Client(), srv.URL)
+	if got.Title != "Acme" {
+		t.Errorf("loadTrayBrandingFrom().Title = %q, want %q", got.Title, "Acme")
+	}
+	if got.Icon != nil {
+		t.Errorf("loadTrayBrandingFrom().Icon = %q, want nil (redirect off the https host must not be followed)", got.Icon)
+	}
+}
+
 func TestResolveTrayIconURL(t *testing.T) {
 	const base = "http://127.0.0.1:20128"
 	tests := []struct {
