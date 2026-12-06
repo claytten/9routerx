@@ -1597,7 +1597,7 @@
         <span class="text-xs font-medium text-text-main">{t('Application description')}</span>
         <textarea
           bind:value={appDescription}
-          placeholder={t('A short description shown in the dashboard footer.')}
+          placeholder={t('A short description of this gateway.')}
           rows="3"
           class="w-full px-3 py-2 rounded-lg bg-bg border border-border text-xs text-text-main focus:outline-none focus:border-brand-500"
         ></textarea>
