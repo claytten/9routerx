@@ -475,6 +475,16 @@ export interface Settings {
     showBoth?: boolean
     updatedAt?: string
   }
+  /** Branding: name and description shown in the dashboard header and metadata. */
+  appName?: string
+  appDescription?: string
+  appTagline?: string
+  /** Uploaded logo URLs (dashboard header and login page). */
+  appLogoUrl?: string
+  loginLogo?: string
+  /** Tray branding: the label and icon the desktop tray uses. */
+  trayAppName?: string
+  trayIcon?: string
   [key: string]: unknown
 }
 
@@ -2226,6 +2236,18 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(settings),
     }),
+  /**
+   * Uploads a dashboard logo. The server stores the file and returns the URL
+   * it will serve it from, stored in Settings.appLogoUrl.
+   */
+  uploadLogo: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<{ status: string; appLogoUrl: string }>(
+      '/api/settings/logo',
+      { method: 'POST', body: form },
+    )
+  },
   /**
    * Reads live USD rates for the requested codes and overlays them on the
    * stored table. `codes` is the catalog the dashboard offers
