@@ -90,7 +90,8 @@ func normalizeAppLogoUrlWithMax(value any, maxLen int) (string, bool) {
 		return "", false
 	}
 	isLocalPath := parsed.Scheme == "" && strings.HasPrefix(logo, "/") && !strings.HasPrefix(logo, "//")
-	if parsed.Scheme != "https" && !isLocalPath {
+	isHTTPS := parsed.Scheme == "https" && parsed.Host != ""
+	if !isHTTPS && !isLocalPath {
 		return "", false
 	}
 	return logo, true

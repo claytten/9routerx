@@ -45,6 +45,7 @@ func TestNormalizeAppLogoUrl(t *testing.T) {
 		{name: "an empty value clears the logo", input: "  ", want: "", ok: true},
 		{name: "a protocol-relative URL is refused", input: "//example.com/logo.png", ok: false},
 		{name: "http is refused", input: "http://example.com/logo.png", ok: false},
+		{name: "an https URL without a host is refused", input: "https:logo.png", ok: false},
 		{name: "a javascript scheme is refused", input: "javascript:alert(1)", ok: false},
 		{name: "a data URL is refused", input: "data:image/svg+xml;base64,AAAA", ok: false},
 		{name: "a URL over the length cap is refused", input: "https://example.com/" + string(make([]rune, maxAppLogoURLLen)), ok: false},
