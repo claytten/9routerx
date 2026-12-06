@@ -52,7 +52,7 @@ export interface Dashboard {
  * each file in its own process: two suites booting on one port would race, and
  * the loser's `afterAll` would close a browser the winner was still driving.
  */
-export async function startDashboard(port: number): Promise<Dashboard> {
+export async function startDashboard(port: number, extraEnv: Record<string, string> = {}): Promise<Dashboard> {
   if (!existsSync(BINARY)) {
     throw new Error(`gateway binary not found at ${BINARY}; build it before running the e2e suite`)
   }
@@ -62,6 +62,9 @@ export async function startDashboard(port: number): Promise<Dashboard> {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
+      // Caller extras first: the pins below must win, or a test could point
+      // DATA_DIR/PORT at the developer's real database or a busy port.
+      ...extraEnv,
       DATA_DIR: dataDir,
       PORT: String(port),
       INITIAL_PASSWORD: PASSWORD,
