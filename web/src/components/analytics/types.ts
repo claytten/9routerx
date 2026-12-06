@@ -24,6 +24,8 @@ export interface UsageItem {
   cachedTokens?: number
   cost?: number
   lastUsed?: string
+  avgTps?: number | null
+  avgSpeed?: number | null
   rawModel?: string
   accountName?: string
   keyName?: string

@@ -137,6 +137,7 @@
   "Automatically switch between providers when limits are hit.": "Beralih secara otomatis antar penyedia saat batas tercapai.",
   "Available": "Tersedia",
   "Available Models": "Model Tersedia",
+  "Avg Speed": "Rata-rata Kecepatan",
   "Azure Endpoint": "Titik Akhir Azure",
   "Azure OpenAI Configuration": "Konfigurasi Azure OpenAI",
   "BXAuth=xxx; ...": "BXAuth=xxx; ...",

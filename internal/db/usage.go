@@ -529,6 +529,37 @@ func (r *Repo) GetRequestDetailPerf() ([]RequestDetailPerfRow, error) {
 	return res, nil
 }
 
+// GetRequestDetailPerfSince returns the latency observations of the successful
+// requests recorded at or after since, the cutoff the tok/s breakdown reads.
+// An empty since reads the whole retained ring. The status filter lives in SQL
+// so a failed request never reaches the scan on the small target box.
+func (r *Repo) GetRequestDetailPerfSince(since string) ([]RequestDetailPerfRow, error) {
+	q := requestDetailPerfSelect + ` WHERE status IN ('success', 'ok')`
+	args := []any{}
+	if since != "" {
+		q += ` AND timestamp >= ?`
+		args = append(args, since)
+	}
+	rows, err := r.db.Query(q, args...) //nolint:noctx
+	if err != nil {
+		return nil, fmt.Errorf("query request detail perf since %q: %w", since, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var res []RequestDetailPerfRow
+	for rows.Next() {
+		var row RequestDetailPerfRow
+		if err := rows.Scan(&row.Provider, &row.Model, &row.TTFTMs, &row.TotalMs,
+			&row.CompletionTokens, &row.OutputTokens); err != nil {
+			return nil, fmt.Errorf("scan request detail perf since: %w", err)
+		}
+		res = append(res, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate request detail perf since: %w", err)
+	}
+	return res, nil
+}
+
 // ModelLatencyAgg is one model's mean responsiveness over the retained window.
 // Either average may be zero — a model whose responses never reported a
 // first-token time has a total but no TTFT — so a consumer must read the
