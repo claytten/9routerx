@@ -253,6 +253,19 @@ func liveCatalogCached(key string) ([]LiveModel, bool) {
 	return entry.models, true
 }
 
+// liveCatalogStale returns the last good catalog whose TTL has passed. Unlike
+// liveCatalogCached it ignores the negative cache, so a failed refresh never
+// replaces a catalog we already served.
+func liveCatalogStale(key string) ([]LiveModel, bool) {
+	liveCatalogStore.mu.RLock()
+	defer liveCatalogStore.mu.RUnlock()
+	entry, ok := liveCatalogStore.entries[key]
+	if !ok || len(entry.models) == 0 || time.Now().Before(entry.expiresAt) {
+		return nil, false
+	}
+	return entry.models, true
+}
+
 func liveCatalogStoreModels(key string, discovered []LiveModel) {
 	liveCatalogStore.mu.Lock()
 	defer liveCatalogStore.mu.Unlock()
