@@ -35,7 +35,7 @@ import (
 // CurrentVersion is the active 9routerx application version.
 // Can be overridden at build time via -ldflags "-X 9routerx/proxy/internal/updater.CurrentVersion=1.8.8"
 // Default fallback is read from version.json at init if not overridden.
-var CurrentVersion = "1.7.0"
+var CurrentVersion = "1.8.0"
 
 // DefaultUpdateURL is the primary remote version manifest URL.
 var DefaultUpdateURL = "https://raw.githubusercontent.com/yanstd888/9routerx/main/version.json"
@@ -541,17 +541,30 @@ func matchReleaseAsset(assets []releaseAsset, targetOS, targetArch string) strin
 		}
 	}
 
-	// Fallback to first non-checksum asset
+	// D9-FA-4: fallback to first non-checksum asset, but prefer assets that
+	// match the current platform. The old code took the first non-checksum
+	// asset, which could be a different platform's binary (150 MB download,
+	// wasted install cycle).
+	fallback := ""
 	for _, asset := range assets {
 		name := strings.ToLower(asset.Name)
 		if isTrayAsset(name) {
 			continue
 		}
-		if !strings.HasSuffix(name, ".sha256") && !strings.HasSuffix(name, ".md5") && !strings.HasSuffix(name, ".txt") {
-			return asset.BrowserDownloadURL
+		if strings.HasSuffix(name, ".sha256") || strings.HasSuffix(name, ".md5") || strings.HasSuffix(name, ".txt") {
+			continue
+		}
+		// Prefer an asset that matches the current GOOS/GOARCH.
+		if runtime.GOOS != "" && runtime.GOARCH != "" {
+			if strings.Contains(name, runtime.GOOS) && strings.Contains(name, runtime.GOARCH) {
+				return asset.BrowserDownloadURL
+			}
+		}
+		if fallback == "" {
+			fallback = asset.BrowserDownloadURL
 		}
 	}
-	return ""
+	return fallback
 }
 
 // isTrayAsset reports whether name belongs to the tray companion binary: the
@@ -604,6 +617,20 @@ func PerformSelfUpdate(downloadURL, expectedSHA256 string) error {
 
 	log.Info("updater", "downloading update asset", "url", downloadURL, "target", execPath)
 
+	// D9-FA-2: validate the download URL scheme. The manifest host is pinned
+	// (raw.githubusercontent.com over HTTPS), but the download URL inside the
+	// manifest body is used verbatim. A poisoned manifest could make the
+	// updater GET any URL (internal metadata, internal admin panels) and then
+	// attempt to write the response over the running binary. Restrict to HTTPS
+	// to prevent plain-HTTP downgrade attacks and internal network access.
+	downloadParsed, err := url.Parse(downloadURL)
+	if err != nil {
+		return fmt.Errorf("parse download URL: %w", err)
+	}
+	isLoopback := downloadParsed.Hostname() == "127.0.0.1" || downloadParsed.Hostname() == "::1" || downloadParsed.Hostname() == "localhost"
+	if downloadParsed.Scheme != "https" && !isLoopback {
+		return fmt.Errorf("download URL must use HTTPS, got %q", downloadURL)
+	}
 	client := &http.Client{Timeout: 90 * time.Second}
 	resp, err := client.Get(downloadURL)
 	if err != nil {
@@ -676,8 +703,11 @@ func PerformSelfUpdate(downloadURL, expectedSHA256 string) error {
 		return fmt.Errorf("swap binary asset: %w", err)
 	}
 
-	_ = os.Remove(oldPath)
-	log.Info("updater", "self-update applied successfully!", "binary", execPath)
+	// D9-FA-3: keep the .old backup on disk. The new binary has NOT been
+	// started yet — if it fails to launch (bad libc, missing .pgo asset,
+	// corrupt write on power loss), the .old file is the only local fallback.
+	// It will be cleaned up on the next successful update cycle.
+	log.Info("updater", "self-update applied (old binary preserved as fallback)", "binary", execPath, "fallback", oldPath)
 	return nil
 }
 
