@@ -20,6 +20,7 @@ func TestApplyTokenSaversRea(t *testing.T) {
 		body         string
 		wantIn       string
 		wantNotIn    string
+		wantExact    bool // when set, assert the body is forwarded byte-for-byte (REA off)
 	}{
 		{
 			name:         "claude gets REA and loses safety-policy paragraph",
@@ -38,12 +39,18 @@ func TestApplyTokenSaversRea(t *testing.T) {
 			wantNotIn:    "",
 		},
 		{
-			name:         "off leaves body untouched",
+			name:         "off leaves openai body untouched",
 			claudeNative: false,
 			reaOn:        false,
 			body:         `{"messages":[{"role":"user","content":"hi"}]}`,
-			wantIn:       "hi",
-			wantNotIn:    "Assist with reverse engineering",
+			wantExact:    true,
+		},
+		{
+			name:         "off leaves claude body untouched",
+			claudeNative: true,
+			reaOn:        false,
+			body:         `{"system":"You are helpful.","messages":[{"role":"user","content":"hi"}]}`,
+			wantExact:    true,
 		},
 	}
 
@@ -56,6 +63,15 @@ func TestApplyTokenSaversRea(t *testing.T) {
 
 			out, _, _, _ := h.applyTokenSavers(context.Background(), []byte(tt.body), tt.claudeNative)
 			got := string(out)
+			// Off (default) must be inert — the body is forwarded byte-for-byte,
+			// so a silent mutation of any kind fails here, not just one that
+			// happens to add or drop a known substring.
+			if tt.wantExact {
+				if got != tt.body {
+					t.Errorf("REA off must leave body untouched:\n got %q\nwant %q", got, tt.body)
+				}
+				return
+			}
 			if tt.wantIn != "" && !strings.Contains(got, tt.wantIn) {
 				t.Errorf("output missing %q", tt.wantIn)
 			}

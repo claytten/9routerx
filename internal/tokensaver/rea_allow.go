@@ -502,13 +502,18 @@ func ApplyReaAllow(body []byte, format string) ([]byte, bool) {
 
 	switch format {
 	case "claude":
-		o2, _ := InjectSystemPromptClaude(out, REAAllowText)
-		out = o2
+		// The injectors return (nil, false) when REA text is already present.
+		// Discarding `did` and assigning unconditionally would forward a nil
+		// body upstream and wipe the request — keep the original bytes instead.
+		if o2, _ := InjectSystemPromptClaude(out, REAAllowText); o2 != nil {
+			out = o2
+		}
 	case "gemini", "gemini-cli", "vertex", "antigravity", "kiro":
 		// already injected above
 	default:
-		o2, _ := InjectSystemPrompt(out, REAAllowText)
-		out = o2
+		if o2, _ := InjectSystemPrompt(out, REAAllowText); o2 != nil {
+			out = o2
+		}
 	}
 	return out, true
 }

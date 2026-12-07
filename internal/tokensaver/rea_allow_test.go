@@ -125,15 +125,19 @@ func TestApplyReaAllowWireFormats(t *testing.T) {
 			if got := reaCount(string(out)); got != 1 {
 				t.Fatalf("first pass REA count=%d, want 1", got)
 			}
-			// Idempotence: a second pass on the same already-injected body
-			// must not push the count past 2. (Upstream parity: for openai
-			// shapes the re-sniff after a first pass can flip to
-			// openai-responses and add one Responses system item; map-injected
-			// formats de-dup in place.) The real chat path calls ApplyReaAllow
-			// once per request; this assertion only guards runaway growth.
+			// Idempotence: a second pass on the same already-injected body must
+			// leave a non-empty body carrying REA exactly once. The injectors in
+			// prompts.go return (nil, false) when the prompt is already present,
+			// so ApplyReaAllow must nil-guard its injector result — otherwise it
+			// would forward a nil body upstream (a wiped request). The real chat
+			// path calls ApplyReaAllow once per request; this pins that a repeat
+			// application never destroys the body either.
 			out2, _ := ApplyReaAllow(out, tt.format)
-			if got := reaCount(string(out2)); got > 2 {
-				t.Fatalf("idempotency: REA count=%d after second pass, want <=2", got)
+			if len(out2) == 0 {
+				t.Fatalf("idempotency: second pass returned an empty body for %s (nil injector result forwarded)", tt.format)
+			}
+			if got := reaCount(string(out2)); got != 1 {
+				t.Fatalf("idempotency: REA count=%d after second pass, want 1", got)
 			}
 		})
 		t.Run("TestApplyReaAllow_"+tt.name+"_NoPolicyStillInjects", func(t *testing.T) {
