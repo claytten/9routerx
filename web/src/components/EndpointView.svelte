@@ -1302,7 +1302,7 @@
   <!-- BOTTOM SECTION: API Keys. The key list lives here (issue #199) so the
        endpoint a client calls and the token that authorises it are managed in
        one place; the standalone "API Keys" tab was a duplicate of this card. -->
-  <ApiKeysTable {apiKeys} onRefresh={onRefresh} onCreate={() => (isCreateKeyOpen = true)} />
+  <ApiKeysTable {apiKeys} {settings} onRefresh={onRefresh} onCreate={() => (isCreateKeyOpen = true)} />
 </div>
 
 <!-- MODAL: Create API Key. Scrim follows the theme token like the shared

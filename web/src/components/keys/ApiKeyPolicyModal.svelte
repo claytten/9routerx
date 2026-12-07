@@ -1,17 +1,21 @@
 <!-- 9RouterX — derived from the work of https://github.com/yanstd888/ — port and modifications by the maintainers — https://t.me/aiclub_id -->
 <script lang="ts">
   import { t } from '../../lib/i18n.svelte'
-  import { api, type APIKey, type APIKeyPolicy, type Plan } from '../../api/client'
+  import { api, type APIKey, type APIKeyPolicy, type Plan, type Settings } from '../../api/client'
   import { Loader2, Save, X } from 'lucide-svelte'
   import { isNavEntryHidden } from '../../lib/navVisibility.svelte'
+  import TokenSaverEditor from './TokenSaverEditor.svelte'
 
   interface Props {
     apiKey: APIKey
+    /** The operator's global settings — the modal's token saver section seeds
+     *  its defaults from these when the key has no stored override. */
+    settings?: Settings
     onClose: () => void
     onSaved: () => void
   }
 
-  let { apiKey, onClose, onSaved }: Props = $props()
+  let { apiKey, settings = {}, onClose, onSaved }: Props = $props()
 
   // 0 means unlimited everywhere, so the initial value of an unset column is
   // 0 rather than blank: the operator sees "no limit" without guessing.
@@ -65,6 +69,12 @@
   let planId = $state(apiKey.planId ?? '')
   let plans = $state<Plan[]>([])
   let isLoadingPlans = $state(false)
+
+  // The per-key token saver editor. It owns its own state (it is a complete
+  // override document) and hands the parent a serialized string or "" to clear.
+  // Typed structurally — the two exported methods are the only surface the modal
+  // touches, which is what makes the editor swappable and its contract explicit.
+  let tokenSaverEditor: { getValue(): string; getValidationError(): string | null } | null = $state(null)
 
   // The Plan field belongs to the Advanced usage feature: with the sidebar
   // entry hidden, the plans page is unreachable, so the field is not offered.
@@ -249,6 +259,15 @@
       }
     }
 
+    // The per-key token saver document is validated client-side (mirroring the
+    // backend gate) so a bad value is refused before the request leaves, and the
+    // operator sees which field is wrong rather than a bare 400.
+    const tsError = tokenSaverEditor?.getValidationError() ?? null
+    if (tsError) {
+      error = tsError
+      return
+    }
+
     try {
       isSaving = true
       const policy: APIKeyPolicy = {
@@ -271,6 +290,11 @@
         ipWhitelist: ipEntries.length ? JSON.stringify(ipEntries) : '',
         systemPrompt,
         permissions: permissionsValue,
+        // The per-key token saver document. The editor returns "" when the key
+        // is set to inherit the global settings, which the backend reads as a
+        // deliberate clear, so it is always sent — omitting the field would
+        // leave the stored override untouched and the section's edits lost.
+        tokenSaver: tokenSaverEditor?.getValue() ?? '',
       }
       await api.updateApiKeyPolicy(apiKey.id, policy)
       // The allowlist is part of the same policy the operator pressed Save for.
@@ -698,6 +722,18 @@
             Hiding {parseHiddenPatternsText(hiddenModelsText).length} pattern{parseHiddenPatternsText(hiddenModelsText).length === 1 ? '' : 's'} for this key.
           </p>
         {/if}
+      </section>
+
+      <!-- Per-key token saver override: which compressors run for this key.
+           A complete document, so the section seeds from the operator's global
+           settings rather than presenting a blank form that reads as "nothing
+           configured" while meaning "everything off". -->
+      <section class="space-y-3">
+        <TokenSaverEditor
+          bind:this={tokenSaverEditor}
+          stored={apiKey.tokenSaver}
+          globals={settings as unknown as Record<string, unknown>}
+        />
       </section>
 
       {#if error}

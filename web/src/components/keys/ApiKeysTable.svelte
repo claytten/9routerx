@@ -17,7 +17,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { Check, ChevronDown, Copy, Eye, EyeOff, Key, Plus, RotateCcw, RotateCw, Search, Trash2 } from 'lucide-svelte'
-  import { api, type APIKey } from '../../api/client'
+  import { api, type APIKey, type Settings } from '../../api/client'
   import { notifications } from '../../lib/notifications'
   import { copyToClipboard } from '../../lib/clipboard'
   import { t } from '../../lib/i18n.svelte'
@@ -34,11 +34,14 @@
 
   interface Props {
     apiKeys?: APIKey[]
+    /** Global settings, threaded to the policy modal so its per-key token
+     *  saver section can seed defaults from them. */
+    settings?: Settings
     onRefresh?: () => void
     onCreate?: () => void
   }
 
-  let { apiKeys = [], onRefresh, onCreate }: Props = $props()
+  let { apiKeys = [], settings = {}, onRefresh, onCreate }: Props = $props()
 
   let shownKeyIds = $state<Set<string>>(new Set())
   // Which cards are open. Empty by default: a list of keys is read as names and
@@ -1127,6 +1130,7 @@
 {#if policyKey}
   <ApiKeyPolicyModal
     apiKey={policyKey}
+    {settings}
     onClose={() => (policyKey = null)}
     onSaved={() => {
       /* The rename lives in the same dialog, so the list is stale until the
