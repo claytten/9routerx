@@ -71,6 +71,88 @@ func TestHandleUpdateApiKeyTokenSaverValid(t *testing.T) {
 	}
 }
 
+// TestHandleUpdateApiKeyTokenSaverStringForm proves the wire form the
+// dashboard sends — tokenSaver as a JSON STRING holding the serialized
+// document — is accepted and stored as the unquoted document.
+func TestHandleUpdateApiKeyTokenSaverStringForm(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	const keyID = "key-ts-string"
+	if err := repo.CreateApiKey(keyID, "sk-ts-string", "TS String", "machine-1"); err != nil {
+		t.Fatalf("create api key: %v", err)
+	}
+
+	if rec := tokenSaverPut(t, router, keyID, `{"tokenSaver":"{\"ponytail\":{\"enabled\":true,\"level\":\"ultra\"}}"}`); rec.Code != http.StatusOK {
+		t.Fatalf("PUT string-form tokenSaver = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	stored, err := repo.GetApiKeyByID(keyID)
+	if err != nil || stored == nil {
+		t.Fatalf("read key back: %v", err)
+	}
+	const want = `{"ponytail":{"enabled":true,"level":"ultra"}}`
+	if stored.TokenSaver != want {
+		t.Errorf("stored TokenSaver = %q, want the unquoted document %q", stored.TokenSaver, want)
+	}
+}
+
+// TestHandleUpdateApiKeyTokenSaverEmptyStringClear proves the dashboard's
+// clear form — tokenSaver as an empty JSON string — clears the override.
+func TestHandleUpdateApiKeyTokenSaverEmptyStringClear(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	const keyID = "key-ts-clear"
+	if err := repo.CreateApiKey(keyID, "sk-ts-clear", "TS Clear", "machine-1"); err != nil {
+		t.Fatalf("create api key: %v", err)
+	}
+	if err := repo.SetApiKeyTokenSaver(keyID, tokenSaverSeed); err != nil {
+		t.Fatalf("seed tokenSaver: %v", err)
+	}
+
+	if rec := tokenSaverPut(t, router, keyID, `{"tokenSaver":""}`); rec.Code != http.StatusOK {
+		t.Fatalf("PUT empty-string tokenSaver = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	stored, err := repo.GetApiKeyByID(keyID)
+	if err != nil || stored == nil {
+		t.Fatalf("read key back: %v", err)
+	}
+	if stored.TokenSaver != "" {
+		t.Errorf("TokenSaver = %q after empty-string clear, want %q", stored.TokenSaver, "")
+	}
+}
+
+// TestHandleUpdateApiKeyTokenSaverExtendedFields proves the validator admits
+// the full field sets the resolver (tokensaver_override.go) reads for caveman
+// and rtk, not just the subsets it originally allowed.
+func TestHandleUpdateApiKeyTokenSaverExtendedFields(t *testing.T) {
+	repo, cleanup := setupTestDB(t)
+	defer cleanup()
+	router := setupTestRouter(repo)
+
+	const keyID = "key-ts-extended"
+	if err := repo.CreateApiKey(keyID, "sk-ts-extended", "TS Extended", "machine-1"); err != nil {
+		t.Fatalf("create api key: %v", err)
+	}
+
+	const doc = `{"caveman":{"enabled":true,"level":"full","autoClarity":true,"language":"id","inputMode":true,"preserveKeywords":"KeepThis"},"rtk":{"enabled":true,"categories":{"git":true,"docker":false},"filters":{"f1":true},"rawRetention":"failures"}}`
+	if rec := tokenSaverPut(t, router, keyID, `{"tokenSaver":`+doc+`}`); rec.Code != http.StatusOK {
+		t.Fatalf("PUT extended-fields tokenSaver = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	stored, err := repo.GetApiKeyByID(keyID)
+	if err != nil || stored == nil {
+		t.Fatalf("read key back: %v", err)
+	}
+	if stored.TokenSaver != doc {
+		t.Errorf("stored TokenSaver = %q, want %q", stored.TokenSaver, doc)
+	}
+}
+
 // TestHandleUpdateApiKeyTokenSaverInvalid proves every malformed document is
 // refused with 400 — naming the reason — and leaves the previously stored
 // value exactly as it was, including the rate limits that travelled in the
@@ -119,6 +201,11 @@ func TestHandleUpdateApiKeyTokenSaverInvalid(t *testing.T) {
 			name:    "negative number",
 			body:    `{"tokenSaver":{"rtk":{"maxLines":-1}}}`,
 			wantMsg: "rtk.maxLines",
+		},
+		{
+			name:    "string form holding an invalid document",
+			body:    `{"tokenSaver":"{\"nope\":{\"enabled\":true}}"}`,
+			wantMsg: "unknown tool",
 		},
 		{
 			name:    "oversized document",

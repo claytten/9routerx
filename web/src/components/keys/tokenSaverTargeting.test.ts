@@ -99,6 +99,24 @@ describe('keysWithToolEnabled', () => {
     const keys = [key('a', 1, JSON.stringify({ headroom: { enabled: true } }))]
     expect(keysWithToolEnabled(keys, 'headroom').map((k) => k.id)).toEqual(['a'])
   })
+  it('antislop: a non-off level counts as on, off or missing counts as off', () => {
+    const keys = [
+      key('full', 1, JSON.stringify({ antislop: { level: 'full' } })),
+      key('off', 1, JSON.stringify({ antislop: { level: 'off' } })),
+      key('absent', 1, JSON.stringify({ antislop: {} })),
+      key('none', 1, ''),
+    ]
+    expect(keysWithToolEnabled(keys, 'antislop').map((k) => k.id)).toEqual(['full'])
+  })
+  it('reaAllow: a non-empty allow list counts as on, empty or missing counts as off', () => {
+    const keys = [
+      key('set', 1, JSON.stringify({ reaAllow: { allow: ['x'] } })),
+      key('empty', 1, JSON.stringify({ reaAllow: { allow: [] } })),
+      key('absent', 1, JSON.stringify({ reaAllow: {} })),
+      key('none', 1, ''),
+    ]
+    expect(keysWithToolEnabled(keys, 'reaAllow').map((k) => k.id)).toEqual(['set'])
+  })
 })
 
 describe('enable-only tools in a write plan', () => {

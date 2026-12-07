@@ -59,16 +59,23 @@ var (
 		"level":   tokenSaverEnum("adhd.level", []string{"lite", "full"}),
 	}
 	tokenSaverCavemanFields = map[string]func(any) error{
-		"enabled": tokenSaverBool,
-		"level":   tokenSaverEnum("caveman.level", []string{"lite", "full", "ultra", "wenyan-lite", "wenyan", "wenyan-ultra"}),
+		"enabled":          tokenSaverBool,
+		"level":            tokenSaverEnum("caveman.level", []string{"lite", "full", "ultra", "wenyan-lite", "wenyan", "wenyan-ultra"}),
+		"autoClarity":      tokenSaverBool,
+		"language":         tokenSaverText("caveman.language", 64),
+		"inputMode":        tokenSaverBool,
+		"preserveKeywords": tokenSaverText("caveman.preserveKeywords", 4096),
 	}
 	tokenSaverRTKFields = map[string]func(any) error{
-		"enabled":     tokenSaverBool,
-		"mode":        tokenSaverEnum("rtk.mode", []string{"simple", "smart"}),
-		"intensity":   tokenSaverEnum("rtk.intensity", []string{"light", "standard", "aggressive"}),
-		"maxLines":    tokenSaverNonNegativeInt("rtk.maxLines", 1_000_000),
-		"maxChars":    tokenSaverNonNegativeInt("rtk.maxChars", 1_000_000_000),
-		"deduplicate": tokenSaverBool,
+		"enabled":      tokenSaverBool,
+		"mode":         tokenSaverEnum("rtk.mode", []string{"simple", "smart"}),
+		"intensity":    tokenSaverEnum("rtk.intensity", []string{"light", "standard", "aggressive"}),
+		"maxLines":     tokenSaverNonNegativeInt("rtk.maxLines", 1_000_000),
+		"maxChars":     tokenSaverNonNegativeInt("rtk.maxChars", 1_000_000_000),
+		"deduplicate":  tokenSaverBool,
+		"categories":   tokenSaverBoolMap("rtk.categories"),
+		"filters":      tokenSaverBoolMap("rtk.filters"),
+		"rawRetention": tokenSaverEnum("rtk.rawRetention", []string{"never", "failures", "always"}),
 	}
 	tokenSaverSystemPromptFields = map[string]func(any) error{
 		"enabled": tokenSaverBool,
@@ -202,6 +209,23 @@ func tokenSaverText(name string, maxLen int) func(any) error {
 		}
 		if len(s) > maxLen {
 			return errValue(fmt.Sprintf("%s must be at most %d characters", name, maxLen))
+		}
+		return nil
+	}
+}
+
+// tokenSaverBoolMap requires a JSON object of string to boolean, the shape
+// the resolver reads for rtk categories and filters.
+func tokenSaverBoolMap(name string) func(any) error {
+	return func(value any) error {
+		obj, ok := value.(map[string]any)
+		if !ok {
+			return errValue(fmt.Sprintf("%s must be an object of booleans", name))
+		}
+		for _, key := range slices.Sorted(maps.Keys(obj)) {
+			if _, ok := obj[key].(bool); !ok {
+				return errValue(fmt.Sprintf("%s.%s must be a boolean", name, key))
+			}
 		}
 		return nil
 	}

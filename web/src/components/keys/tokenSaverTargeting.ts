@@ -69,10 +69,17 @@ export function computeWritePlan(
 export function keysWithToolEnabled(keys: APIKey[], tool: TokenSaverTool): APIKey[] {
   return activeEligibleKeys(keys).filter((k) => {
     const doc = parseTokenSaver(k.tokenSaver)
-    const entry = doc[tool] as { enabled?: boolean } | undefined
+    const entry = doc[tool] as Record<string, unknown> | undefined
     if (!entry || typeof entry !== 'object') {
-      // antislop is level-driven: a non-off level means it is on for this key.
       return false
+    }
+    // antislop is level-driven: any level but `off` (or a missing one) means on.
+    if (tool === 'antislop') {
+      return typeof entry.level === 'string' && entry.level !== 'off'
+    }
+    // reaAllow is allow-list-driven: a non-empty list means on.
+    if (tool === 'reaAllow') {
+      return Array.isArray(entry.allow) && entry.allow.length > 0
     }
     return entry.enabled === true
   })

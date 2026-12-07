@@ -294,9 +294,26 @@ func (h *DashboardHandler) HandleUpdateApiKey(w http.ResponseWriter, r *http.Req
 	haveTokenSaver := false
 	if req.TokenSaver != nil {
 		haveTokenSaver = true
-		tokenSaver = strings.TrimSpace(string(*req.TokenSaver))
-		if tokenSaver == "null" {
+		// The dashboard sends tokenSaver as a JSON STRING holding the
+		// serialized document, while API clients may send the object form.
+		// Normalize both to the document before validating: a quoted literal
+		// is unquoted, an object is used as-is, and empty/null clears.
+		trimmed := strings.TrimSpace(string(*req.TokenSaver))
+		switch {
+		case trimmed == "" || trimmed == "null":
 			tokenSaver = ""
+		case trimmed[0] == '"':
+			var doc string
+			if err := rawjson.Unmarshal([]byte(trimmed), &doc); err != nil {
+				handlerutil.WriteJSONError(w, http.StatusBadRequest, "tokenSaver: invalid JSON string")
+				return
+			}
+			tokenSaver = doc
+		case trimmed[0] == '{':
+			tokenSaver = trimmed
+		default:
+			handlerutil.WriteJSONError(w, http.StatusBadRequest, "tokenSaver: must be a JSON object or string")
+			return
 		}
 		if err := validateTokenSaver(tokenSaver); err != nil {
 			handlerutil.WriteJSONError(w, http.StatusBadRequest, "tokenSaver: "+err.Error())
@@ -327,6 +344,12 @@ func (h *DashboardHandler) HandleUpdateApiKey(w http.ResponseWriter, r *http.Req
 	}
 	if req.Access != nil {
 		after["access"] = accessPatterns
+	}
+	// Record that the override changed and how large it is, not its contents:
+	// a system-prompt prefix is operator text, and the audit trail has no
+	// reason to carry it.
+	if haveTokenSaver {
+		after["tokenSaver"] = map[string]any{"cleared": tokenSaver == "", "bytes": len(tokenSaver)}
 	}
 	h.recordAudit(r, AuditActionUpdateKey, id, apiKeyAuditState(existing), after)
 
