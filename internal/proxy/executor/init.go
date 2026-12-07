@@ -239,6 +239,9 @@ func RegisterAll() {
 	Register("minimax-cn", func() Executor { return ForwardOpenAI })
 	Register("muse", func() Executor { return ForwardMuse })
 	Register("muse-web", func() Executor { return ForwardMuseWeb })
+	// meta-web gates chat behind ENABLE_WEB_EXECUTORS (default off) like
+	// the other web-cookie executors; ForwardMetaWeb enforces the gate.
+	Register("meta-web", func() Executor { return ForwardMetaWeb })
 	Register("kimi-coding", func() Executor { return ForwardKimi })
 	Register("claude", func() Executor { return ForwardOpenAI })
 	Register("perplexity-agent", func() Executor { return ForwardCodex })
@@ -247,7 +250,6 @@ func RegisterAll() {
 	Register("iflow", func() Executor { return ForwardIflow })
 	Register("kimchi", func() Executor { return ForwardKimchi })
 	Register("kiro", func() Executor { return ForwardKiro })
-	Register("arcee-ai", func() Executor { return ForwardOpenAI })
 	Register("maritalk", func() Executor { return ForwardOpenAI })
 	// Amazon Q rides the same Kiro executor (OmniRoute KiroExecutor("amazon-q")).
 	Register("amazon-q", func() Executor { return ForwardKiro })
