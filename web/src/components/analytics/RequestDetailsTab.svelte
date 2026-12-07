@@ -22,6 +22,7 @@
     extractDetailError,
     type RequestDetailItem,
   } from './types'
+  import { tokenSaverChips } from './tokenSaverTools'
   import { costIn } from '../../lib/currency.svelte'
 
   interface Props {
@@ -527,6 +528,35 @@
                     <span class="text-[11px] text-text-muted truncate max-w-[200px]">{att.error}</span>
                   {/if}
                 </div>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <!-- Token Saver tools that actually acted on this request -->
+        {#if selectedDetail.tokenSaver?.length}
+          {@const saverChips = tokenSaverChips(selectedDetail.tokenSaver)}
+          <div class="p-3.5 rounded-xl bg-surface-2/60 border border-border space-y-2">
+            <div class="text-[10px] text-text-muted uppercase font-bold tracking-wider">{t('Token Saver')}</div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              {#each saverChips as chip (chip.tool + '|' + (chip.level ?? '') + '|' + (chip.detail ?? ''))}
+                <span class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-main">
+                  {#if chip.icon}
+                    <span class="material-symbols-outlined text-[13px] text-text-subtle" aria-hidden="true">{chip.icon}</span>
+                  {/if}
+                  <span class="font-medium">{chip.label}</span>
+                  {#if chip.level}
+                    <Badge variant="neutral" size="sm">{chip.level}</Badge>
+                  {/if}
+                  {#if chip.detail}
+                    <span class="text-text-muted font-code">{chip.detail}</span>
+                  {/if}
+                  {#if chip.tool === 'rtk' && chip.savedTokens}
+                    <span class="font-code font-bold text-emerald-500">
+                      -{fmt(chip.savedTokens)}{chip.savedPercent ? ` (${chip.savedPercent}%)` : ''}
+                    </span>
+                  {/if}
+                </span>
               {/each}
             </div>
           </div>

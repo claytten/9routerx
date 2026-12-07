@@ -76,6 +76,17 @@ export interface LoopFindingItem {
   count?: number
 }
 
+// One Token Saver tool that actually changed the request body. The backend
+// writes `tokenSaver` only when at least one tool acted, so an old row and an
+// untouched request both have no key at all.
+export interface TokenSaverEntry {
+  tool: string
+  level?: string
+  detail?: string
+  savedTokens?: number
+  savedPercent?: number
+}
+
 export interface RequestDetailItem {
   id?: string
   status?: string
@@ -98,6 +109,7 @@ export interface RequestDetailItem {
   loopWarning?: string
   anomalies?: LoopFindingItem[]
   attempts?: FallbackAttemptItem[]
+  tokenSaver?: TokenSaverEntry[]
   latency?: {
     total?: number
     ttft?: number
