@@ -143,12 +143,13 @@ func SetupRoutes(r interface {
 // RequireDashboardAuth by the server router, which lets a cookie-authenticated
 // browser session, a valid API key or the local CLI token through when login is
 // enabled (upstream dashboardGuard).
-func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) {
+func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler, keyPolicy *middleware.KeyPolicy) {
 	var ts *TokenSaverConfig
 	if chatH != nil {
 		ts = chatH.TokenSaver
 	}
 	dashH := dashboard.NewDashboardHandler(repo, ts)
+	dashH.KeyPolicy = keyPolicy
 	if chatH != nil {
 		dashH.SemanticCache = chatH.SemanticCache
 		// The engine's handler holds the limiter the data plane meters provider
@@ -161,6 +162,9 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 		// Same instance the free-tier fallback chain consults, so the free
 		// provider health panel shows what the chain would act on.
 		dashH.FreeResilience = chatH.FreeResilience
+		// Playground dispatches through the same chat handler the data
+		// plane uses, so a dashboard turn exercises the production path.
+		dashH.ChatH = chatH
 	}
 	ssoH := sso.NewHandler(repo)
 
@@ -174,6 +178,9 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	// only: a route added there alone is reachable in a unit test and 404s on the
 	// real server.
 	r.Get("/api/providers/catalog", dashH.HandleGetProviderCatalog)
+	// Playground chat turn, registered here as well as in
+	// dashboard.RegisterRoutes (tests-only table) — see catalog note above.
+	r.Post("/api/playground/chat", dashH.HandlePlaygroundChat)
 	r.Post("/api/providers/gemini-web/browser-login", dashH.HandleGeminiWebBrowserLogin)
 	// N12: claude-web keeps its dedicated recipe flow (no generic config —
 	// the provider itself stays opt-in behind CLAUDE_WEB_ENABLED).
@@ -385,6 +392,7 @@ func SetupDashboardRoutes(r chi.Router, repo *db.Repo, chatH *chat.ChatHandler) 
 	r.Post("/api/models/custom", dashH.HandleSaveCustomModel)
 	r.Delete("/api/models/custom/{key}", dashH.HandleDeleteCustomModel)
 	r.Get("/api/models/disabled", dashH.HandleGetDisabledModels)
+	r.Get("/api/models/inventory", dashH.HandleGetModelInventory)
 	// mediaH needs the chat handler every chat-lane probe is forwarded through,
 	// so it is built with chatH — not the nil-chat relay handler below, whose
 	// probes would panic instead of reaching the provider.
@@ -841,6 +849,10 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 	// a single indexed read on an already-loaded connection, and buys an
 	// operator an off switch that does not require deleting their policies.
 	guardrailSwitch := guardrails.Switch(func() bool { return repo.GetGuardrailsEnabled() })
+	// One KeyPolicy instance for both lanes: its in-memory request windows are
+	// the cap, so a public-lane turn and a playground turn against the same key
+	// must land in the same tracker or each lane gets a full allowance.
+	keyPolicy := middleware.NewKeyPolicy(repo)
 	var engineChatH *chat.ChatHandler
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireApiKey(repo))
@@ -849,7 +861,7 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 		// limiter, in upstream's validateApiKey order — a key over a budget
 		// cap must not consume a queue slot or a rate-limit stamp on its way
 		// to the refusal.
-		r.Use(middleware.RequireKeyPolicies(repo))
+		r.Use(keyPolicy.Middleware)
 		r.Use(middleware.RequireRateLimit(rateLimiter, defaults, repo))
 		r.Use(guardrails.Inbound(guardrailStore, guardrailAudit(repo), guardrailSwitch))
 		engineChatH = SetupRoutes(r, repo, ts)
@@ -892,7 +904,7 @@ func SetupServerRouter(r chi.Router, repo *db.Repo, ts *TokenSaverConfig) *chat.
 	// before any traffic, so the cache on that instance never fills.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireDashboardAuth(repo))
-		SetupDashboardRoutes(r, repo, engineChatH)
+		SetupDashboardRoutes(r, repo, engineChatH, keyPolicy)
 	})
 
 	// CLI Tools status is a dashboard read: the SPA calls it with the session

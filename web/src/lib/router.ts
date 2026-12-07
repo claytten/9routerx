@@ -4,6 +4,7 @@ export type ActiveTab =
   | 'endpoint'
   | 'connections'
   | 'combos'
+  | 'models'
   | 'analytics'
   | 'quota'
   | 'token-saver'
@@ -30,6 +31,7 @@ export type ActiveTab =
   | 'audit-log'
   | 'plans'
   | 'jailbreak'
+  | 'playground'
   | 'free-tier'
   | 'webexec'
   | 'webhooks'
@@ -40,6 +42,7 @@ export const TAB_ROUTES: Record<ActiveTab, string> = {
   endpoint: '/dashboard/endpoint',
   connections: '/dashboard/providers',
   combos: '/dashboard/combos',
+  models: '/dashboard/models',
   analytics: '/dashboard/usage',
   quota: '/dashboard/quota',
   'token-saver': '/dashboard/token-saver',
@@ -63,6 +66,7 @@ export const TAB_ROUTES: Record<ActiveTab, string> = {
   'audit-log': '/dashboard/audit-log',
   plans: '/dashboard/plans',
   jailbreak: '/dashboard/jailbreak',
+  playground: '/dashboard/playground',
   'free-tier': '/dashboard/free-tier',
   webexec: '/dashboard/webexec',
   webhooks: '/dashboard/webhooks',
@@ -89,6 +93,10 @@ const ROUTE_TO_TAB: Record<string, ActiveTab> = {
   // combos
   '/dashboard/combos': 'combos',
   '/combos': 'combos',
+
+  // models: aggregate control over what /v1/models publishes
+  '/dashboard/models': 'models',
+  '/models': 'models',
 
   // usage / analytics
   '/dashboard/usage': 'analytics',
@@ -193,6 +201,8 @@ const ROUTE_TO_TAB: Record<string, ActiveTab> = {
   '/plans': 'plans',
   '/dashboard/jailbreak': 'jailbreak',
   '/jailbreak': 'jailbreak',
+  '/dashboard/playground': 'playground',
+  '/playground': 'playground',
 
   // free tier: curated catalog of the providers' free tiers
   '/dashboard/free-tier': 'free-tier',
@@ -267,6 +277,7 @@ export function pathToTab(pathname: string): ActiveTab {
   if (normalized.includes('quota')) return 'quota'
   if (normalized.includes('usage') || normalized.includes('analytics')) return 'analytics'
   if (normalized.includes('combos')) return 'combos'
+  if (normalized.includes('models')) return 'models'
   if (normalized.includes('providers') || normalized.includes('connections')) return 'connections'
   if (normalized.includes('keys')) return 'endpoint'
   if (normalized.includes('security')) return 'security'

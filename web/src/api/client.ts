@@ -117,6 +117,27 @@ export interface ModelCaps {
   free?: boolean
 }
 
+/** One model the inventory reports: what `/v1/models` publishes, and whether it is switched off. */
+export interface ModelInventoryEntry {
+  id: string
+  name?: string
+  custom?: boolean
+  disabled: boolean
+}
+/** One publisher group in the inventory: a provider alias, or the synthetic combos bucket. */
+export interface ModelInventoryProvider {
+  /** The storage alias the disabled list is written under. */
+  provider: string
+  /** The canonical provider id; differs from `provider` for aliased providers. */
+  id: string
+  /** "combos" for the synthetic combo group; absent for a provider group. */
+  kind?: 'combos' | string
+  label?: string
+  connected: boolean
+  active: boolean
+  models: ModelInventoryEntry[]
+}
+
 /**
  * A model the gateway has confirmed is gone upstream.
  *
@@ -2056,6 +2077,7 @@ export const api = {
       `/api/models/caps?provider=${encodeURIComponent(provider)}`
     ),
   getDisabledModels: () => request<Record<string, unknown>>('/api/models/disabled'),
+  getModelInventory: () => request<{ providers: ModelInventoryProvider[] }>('/api/models/inventory'),
   saveCustomModel: (key: string, value: unknown) =>
     request<{ success: boolean }>('/api/models/custom', {
       method: 'POST',
@@ -3067,6 +3089,107 @@ export const api = {
     }),
   getJailbreakModelCatalog: () =>
     request<{ models: string[] }>('/api/jailbreak/models/catalog'),
+  // One playground turn, streamed. Nothing here is persisted — the
+  // conversation lives in the caller's state.
+  playgroundChatStream: async (
+    payload: {
+      model: string
+      messages: { role: string; content: string }[]
+      temperature?: number
+      maxTokens?: number
+      keyId?: string
+    },
+    handlers: {
+      signal?: AbortSignal
+      onDelta?: (kind: 'content' | 'reasoning', chunk: string) => void
+    } = {},
+  ): Promise<{ model: string; tokens: number | null; finish: string; text: string; reasoning: string }> => {
+    const res = await fetch('/api/playground/chat', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ ...payload, stream: true }),
+      signal: handlers.signal,
+    })
+    if (res.status === 401) handleUnauthorized('/api/playground/chat')
+    if (!res.ok) throw new ApiError(await responseErrorMessage(res), res.status)
+
+    const reader = res.body?.getReader()
+    if (!reader) throw new ApiError('the gateway returned no stream body', res.status)
+
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let text = ''
+    let reasoning = ''
+    let model = ''
+    let finish = ''
+    let tokens: number | null = null
+
+    // One SSE frame per `data:` line: the engine forwards upstream chunks
+    // unchanged, so the shape is the OpenAI delta and not a private one.
+    const applyFrame = (raw: string) => {
+      let frame: Record<string, any>
+      try {
+        frame = JSON.parse(raw) as Record<string, any>
+      } catch {
+        // One malformed frame must not kill the stream; a partial frame is
+        // not a turn error, the next chunk still carries the answer.
+        return
+      }
+      if (frame?.error) throw new ApiError(formatApiError(frame.error, 'stream error'), res.status)
+      if (typeof frame?.model === 'string' && frame.model) model = frame.model
+      if (typeof frame?.usage?.total_tokens === 'number') tokens = frame.usage.total_tokens
+      const choice = frame?.choices?.[0]
+      if (!choice) return
+      if (typeof choice.finish_reason === 'string' && choice.finish_reason) finish = choice.finish_reason
+      const delta = choice.delta || {}
+      const think =
+        typeof delta.reasoning_content === 'string'
+          ? delta.reasoning_content
+          : typeof delta.reasoning === 'string'
+            ? delta.reasoning
+            : ''
+      if (think) {
+        reasoning += think
+        handlers.onDelta?.('reasoning', think)
+      }
+      if (typeof delta.content === 'string' && delta.content) {
+        text += delta.content
+        handlers.onDelta?.('content', delta.content)
+      }
+    }
+
+    const applyLine = (line: string) => {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data:')) return
+      const data = trimmed.slice(5).trim()
+      if (!data || data === '[DONE]') return
+      applyFrame(data)
+    }
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) {
+          // Flush the decoder and parse whatever is left: a final frame
+          // without a trailing newline is still a frame.
+          buffer += decoder.decode()
+          for (const line of buffer.split('\n')) applyLine(line)
+          break
+        }
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+        for (const line of lines) applyLine(line)
+      }
+    } finally {
+      // A stopped turn keeps the text that already arrived: that partial answer
+      // is what the operator saw, and throwing it away would misreport what the
+      // gateway actually did.
+      void reader.cancel().catch(() => {})
+    }
+
+    return { model, tokens, finish, text, reasoning }
+  },
   getJailbreakUsage: () =>
     request<{ usage: Record<string, number> }>('/api/jailbreak/usage'),
   explainJailbreak: (id: string) =>

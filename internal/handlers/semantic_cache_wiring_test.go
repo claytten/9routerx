@@ -60,7 +60,7 @@ func TestSetupRoutes_ReturnsTheEngineHandler(t *testing.T) {
 
 	// Mount the dashboard on the returned handler — what SetupServerRouter does.
 	dashR := chi.NewRouter()
-	SetupDashboardRoutes(dashR, repo, engineChatH)
+	SetupDashboardRoutes(dashR, repo, engineChatH, nil)
 
 	rec := httptest.NewRecorder()
 	dashR.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/cache/entries", nil))

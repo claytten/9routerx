@@ -146,6 +146,8 @@ type ModelUsageItem struct {
 	RawModel         string  `json:"rawModel"`
 	Provider         string  `json:"provider"`
 	LastUsed         string  `json:"lastUsed"`
+	AvgTps   				 *float64 `json:"avgTps,omitempty"`
+	AvgSpeed 				 *float64 `json:"avgSpeed,omitempty"`
 }
 
 type AccountUsageItem struct {
@@ -383,6 +385,65 @@ func HandleUsageStats(repo *db.Repo) http.HandlerFunc {
 			// wrote a ledger row) ride the same cache entry, advanced by delta
 			// instead of a COUNT over the table on every poll.
 			resp.TotalErrors = rdErrors
+		}
+
+		// Mean tok/s for the model breakdown. The fold reuses the dashboard's
+		// requestDetails read (same damping rule, same token fallback) so the
+		// two cannot disagree about what a buffered flush means. TPS is
+		// decorative: any read failure skips the merge and leaves the stats
+		// response unchanged rather than failing the request.
+		//
+		// The merge matches on raw model + raw provider id. The breakdown key
+		// and item carry a *display* provider name (which can differ), so the
+		// raw provider is recovered from the key's "model (provider)" suffix
+		// first and the display name used only as a fallback.
+		if views.model && len(resp.ByModel) > 0 {
+			var since string
+			switch {
+			case !window.since.IsZero():
+				since = window.since.UTC().Format("2006-01-02T15:04:05.000Z")
+			case window.daily && window.days > 0 && window.days < allUsageDays:
+				since = localMidnight(now).AddDate(0, 0, -(window.days - 1)).UTC().
+					Format("2006-01-02T15:04:05.000Z")
+			}
+			if perfRows, err := repo.GetRequestDetailPerfSince(since); err == nil && len(perfRows) > 0 {
+				byProviderModel, byModelOnly := map[string]*perfAgg{}, map[string]*perfAgg{}
+				fold := func(m map[string]*perfAgg, k string, p detailPerf) {
+					agg := m[k]
+					if agg == nil {
+						agg = &perfAgg{}
+						m[k] = agg
+					}
+					foldPerf(agg, p)
+				}
+				for _, row := range perfRows {
+					p := detailPerfFromRow(row)
+					fold(byProviderModel, row.Provider+"|"+row.Model, p)
+					fold(byModelOnly, row.Model, p)
+				}
+				for key, item := range resp.ByModel {
+					rawProvider, _ := strings.CutSuffix(key, ")")
+					if i := strings.LastIndex(rawProvider, " ("); i >= 0 {
+						rawProvider = rawProvider[i+2:]
+					} else {
+						rawProvider = ""
+					}
+					agg := byProviderModel[rawProvider+"|"+item.RawModel]
+					if agg == nil {
+						agg = byProviderModel[item.Provider+"|"+item.RawModel]
+					}
+					if agg == nil {
+						agg = byModelOnly[item.RawModel]
+					}
+					if agg == nil {
+						continue
+					}
+					if speed := agg.avgSpeed(); speed != nil {
+						item.AvgTps, item.AvgSpeed = speed, speed
+						resp.ByModel[key] = item
+					}
+				}
+			}
 		}
 
 		// Calculate total aggregates from byProvider
