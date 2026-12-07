@@ -5,6 +5,8 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -357,21 +359,46 @@ func TestTokenSaverTrace_SnapshotIsolated(t *testing.T) {
 
 // TestTokenSaverTrace_FusionLegsIsolated: the fusion panel calls one closure per
 // leg concurrently on a shared ctx; each leg must get its own trace so entries
-// never cross legs and there is no race on the slice.
+// never cross legs and there is no race on the slice. The legs run against a
+// fake upstream so each really reaches applyTokenSavers and records.
 func TestTokenSaverTrace_FusionLegsIsolated(t *testing.T) {
-	h, cleanup := setupHandlerForForward(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"r","choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
+	}))
+	defer upstream.Close()
+
+	database, cleanup := setupChatTestDB(t)
 	defer cleanup()
+	if _, err := database.Exec(`INSERT INTO providerConnections (id, provider, authType, name, priority, isActive, data, createdAt, updatedAt) VALUES ('conn-fusion', 'deepseek', 'apikey', 'Mock', 0, 1, ?, '2026-07-18T00:00:00Z', '2026-07-18T00:00:00Z')`,
+		`{"apiKey":"sk-x","baseUrl":"`+upstream.URL+`"}`); err != nil {
+		t.Fatalf("insert connection: %v", err)
+	}
+	h := NewChatHandler(db.NewRepo(database))
+	allSaversOff(t, h)
+	h.TokenSaver.SetCaveman(true, "full")
 
 	ctx, parent := withTokenSaverTrace(context.Background())
-	legA := h.makePanelCall([]byte(`{"messages":[]}`), "model-a", "combo")
-	legB := h.makePanelCall([]byte(`{"messages":[]}`), "model-b", "combo")
+	body := []byte(`{"messages":[{"role":"user","content":"hi"}]}`)
+	legA := h.makePanelCall(body, "deepseek/deepseek-chat", "combo")
+	legB := h.makePanelCall(body, "deepseek/deepseek-chat", "combo")
 
+	// Each leg's own trace is what records; capture both results.
+	resCh := make(chan *fusionResult, 2)
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); _ = legA(ctx) }()
-	go func() { defer wg.Done(); _ = legB(ctx) }()
+	go func() { defer wg.Done(); resCh <- legA(ctx) }()
+	go func() { defer wg.Done(); resCh <- legB(ctx) }()
 	wg.Wait()
+	close(resCh)
 
+	for res := range resCh {
+		if !res.ok || res.err != nil {
+			t.Fatalf("fusion leg failed: ok=%v err=%v", res.ok, res.err)
+		}
+	}
+	// A shared parent trace would collect both legs' entries (and race). Each
+	// leg owning its trace leaves the parent empty.
 	if !parent.Empty() {
 		t.Fatalf("shared fusion trace = %+v, want legs to record into their own traces", parent.snapshot())
 	}
