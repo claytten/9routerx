@@ -163,6 +163,9 @@ func (h *ChatHandler) LogFailure(
 			failurePayload["attempts"] = attempts
 		}
 	}
+	if tr := tokenSaverTraceFrom(ctx); !tr.Empty() {
+		failurePayload["tokenSaver"] = tr.snapshot()
+	}
 	reqData, marshalErr := json.Marshal(failurePayload)
 	if marshalErr != nil {
 		return
@@ -510,6 +513,9 @@ func (h *ChatHandler) logUsage(ctx context.Context, info *UsageLogInfo, usage *t
 		if attempts := rec.Snapshot(); len(attempts) > 0 {
 			detailPayload["attempts"] = attempts
 		}
+	}
+	if tr := tokenSaverTraceFrom(ctx); !tr.Empty() {
+		detailPayload["tokenSaver"] = tr.snapshot()
 	}
 	reqData, err := json.Marshal(detailPayload)
 	if err != nil {
