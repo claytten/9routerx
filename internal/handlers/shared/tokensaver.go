@@ -40,6 +40,11 @@ type TokenSaverConfig struct {
 	semanticCacheEnabled    bool
 	semanticCacheTTL        int
 	semanticCacheMaxEntries int
+	// reaAllowScopes: engineering problem-solving scopes this key may reach,
+	// carried from the key's override document. The REA saver that consumes
+	// them lands in a later task; the resolver stores them so an override
+	// never silently drops the allow-list.
+	reaAllowScopes []string
 
 	// Headroom in-flight compression. Kept apart from the other savers because
 	// it is the only one that talks to another process: the flag, the endpoint
@@ -433,6 +438,20 @@ func (c *TokenSaverConfig) HeadroomEnabled() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.headroomEnabled
+}
+
+// ReaAllowScopes returns the engineering problem-solving scopes this key may
+// reach. Empty means nothing is allowed, which is the safe reading of a key
+// that names no scope.
+func (c *TokenSaverConfig) ReaAllowScopes() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.reaAllowScopes) == 0 {
+		return nil
+	}
+	out := make([]string, len(c.reaAllowScopes))
+	copy(out, c.reaAllowScopes)
+	return out
 }
 
 // HeadroomEndpoint returns the proxy URL and deadline to use for one request.

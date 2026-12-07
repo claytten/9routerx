@@ -116,6 +116,11 @@ type APIKey struct {
 	UsedRequests         int64   `json:"usedRequests,omitempty"`
 	RequestResetInterval int     `json:"requestResetInterval,omitempty"`
 	RequestResetAt       string  `json:"requestResetAt,omitempty"`
+	// Per-key token saver override: the whole validated JSON document the
+	// operator saved for this key ("" = inherit the global token saver
+	// config). Empty is the meaningful "no override" value, so it is a plain
+	// string rather than a pointer.
+	TokenSaver string `json:"tokenSaver,omitempty"`
 }
 
 // Combo represents a multi-model routing combinated alias.

@@ -188,6 +188,10 @@ func (h *ChatHandler) newResponsesContext(r *http.Request, requestedModel string
 	ctx = translator.WithRequestedModel(ctx, stripModelContextMarker(requestedModel))
 	// The dispatching key decides which guardrail policy governs the response.
 	ctx = withGuardrailKey(ctx, requestKeyID(r))
+	// Per-request EFFECTIVE token-saver settings, resolved once from the
+	// authenticated key override; applyTokenSavers and the semantic-cache
+	// gates read this instead of the raw global.
+	ctx = withEffectiveTokenSaver(ctx, h.resolveTokenSaverFor(ctx))
 
 	providerCfg, err := h.getProviderConfig(modelInfo.Provider, nil)
 	if (modelInfo.Provider == "ghe-copilot" && h.gheTargetFormat(modelInfo.Model, modelInfo.ConnectionID) == providers.FormatOpenAIResponses) ||

@@ -174,6 +174,108 @@ func TestApiKeyPerKeyLegacySchemaReadsZero(t *testing.T) {
 	}
 }
 
+// TestApiKeyTokenSaverRoundTrip proves the per-key tokenSaver JSON blob
+// survives a focused write and reads back through the shared column list on
+// both the single-row and the listing read, and that a fresh key carries no
+// override ("" = inherit the global token saver config).
+func TestApiKeyTokenSaverRoundTrip(t *testing.T) {
+	r := openEphemeralSchemaDB(t)
+
+	if err := r.CreateApiKey("k1", "sk-test-key-tokensaver", "token-saver", "machine-1"); err != nil {
+		t.Fatalf("CreateApiKey: %v", err)
+	}
+
+	fresh, err := r.GetApiKeyByID("k1")
+	if err != nil {
+		t.Fatalf("GetApiKeyByID: %v", err)
+	}
+	if fresh.TokenSaver != "" {
+		t.Fatalf("fresh key carries a tokenSaver override: %q", fresh.TokenSaver)
+	}
+
+	const blob = `{"antislop":{"level":"full"},"ponytail":{"level":"ultra"}}`
+	if err := r.SetApiKeyTokenSaver("k1", blob); err != nil {
+		t.Fatalf("SetApiKeyTokenSaver: %v", err)
+	}
+
+	got, err := r.GetApiKeyByID("k1")
+	if err != nil {
+		t.Fatalf("GetApiKeyByID after set: %v", err)
+	}
+	if got.TokenSaver != blob {
+		t.Errorf("TokenSaver = %q, want %q", got.TokenSaver, blob)
+	}
+
+	keys, err := r.GetApiKeys()
+	if err != nil {
+		t.Fatalf("GetApiKeys: %v", err)
+	}
+	if len(keys) != 1 || keys[0].TokenSaver != blob {
+		t.Errorf("listing lost the tokenSaver column: %+v", keys)
+	}
+
+	// Clearing stores "" again, which reads as "inherit the global config".
+	if err := r.SetApiKeyTokenSaver("k1", ""); err != nil {
+		t.Fatalf("SetApiKeyTokenSaver clear: %v", err)
+	}
+	cleared, err := r.GetApiKeyByID("k1")
+	if err != nil {
+		t.Fatalf("GetApiKeyByID after clear: %v", err)
+	}
+	if cleared.TokenSaver != "" {
+		t.Errorf("TokenSaver after clear = %q, want empty", cleared.TokenSaver)
+	}
+}
+
+// TestApiKeyTokenSaverLegacySchemaRead proves a Repo over a table that still
+// misses the tokenSaver column degrades to "" instead of failing the read —
+// the contract perKeyColumnsPresent-style detection exists for.
+func TestApiKeyTokenSaverLegacySchemaRead(t *testing.T) {
+	dir := t.TempDir()
+	conn, err := OpenDatabase(dir + "/legacy.sqlite")
+	if err != nil {
+		t.Fatalf("OpenDatabase: %v", err)
+	}
+	defer conn.Close()
+	// The apiKeys shape with the serenhope set but no tokenSaver column: a
+	// shared database mid-upgrade. EnsureCoreSchema is deliberately NOT run,
+	// so the process cannot assume the column is there.
+	if _, err := conn.Exec(`CREATE TABLE apiKeys (
+		id TEXT PRIMARY KEY, key TEXT UNIQUE NOT NULL, name TEXT, machineId TEXT,
+		isActive INTEGER DEFAULT 1, createdAt TEXT NOT NULL,
+		rateLimitRPM INTEGER DEFAULT 0, rateLimitTPM INTEGER DEFAULT 0,
+		rateLimitConcurrency INTEGER DEFAULT 0, tokenQuota INTEGER DEFAULT 0,
+		queueTimeoutMs INTEGER DEFAULT 0, keyHash TEXT DEFAULT '',
+		lookupHash TEXT DEFAULT '', keyDisplay TEXT DEFAULT '',
+		expiresAt TEXT DEFAULT '', lastUsedAt TEXT DEFAULT '',
+		usedCount INTEGER DEFAULT 0, metadata TEXT DEFAULT '', planId TEXT DEFAULT '',
+		limitMicros INTEGER DEFAULT 0, limitTokens INTEGER DEFAULT 0,
+		budgetPeriod TEXT DEFAULT '', alertPct INTEGER DEFAULT 0,
+		hardCutoff INTEGER DEFAULT 0,
+		dailyCostLimit REAL DEFAULT 0, costSpent REAL DEFAULT 0, costDay TEXT DEFAULT '',
+		ipWhitelist TEXT DEFAULT '', systemPrompt TEXT DEFAULT '', permissions TEXT DEFAULT '',
+		requestLimit INTEGER DEFAULT 0, usedRequests INTEGER DEFAULT 0,
+		requestResetInterval INTEGER DEFAULT 0, requestResetAt TEXT DEFAULT ''
+	)`); err != nil {
+		t.Fatalf("legacy apiKeys setup: %v", err)
+	}
+	if _, err := conn.Exec(`INSERT INTO apiKeys (id, key, createdAt) VALUES ('k1', 'sk-legacy', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("seed legacy row: %v", err)
+	}
+
+	r := NewRepo(conn)
+	got, err := r.GetApiKeyByID("k1")
+	if err != nil {
+		t.Fatalf("GetApiKeyByID on a table without tokenSaver: %v", err)
+	}
+	if got == nil || got.ID != "k1" {
+		t.Fatalf("legacy row missing: %+v", got)
+	}
+	if got.TokenSaver != "" {
+		t.Errorf("TokenSaver = %q on a table without the column, want empty", got.TokenSaver)
+	}
+}
+
 // TestBumpApiKeyCostSpentLazyReset pins the accumulator semantics upstream's
 // usageRepo.js writes: same-day cost adds, a stale costDay stamp is replaced
 // (not added to), and a zero-cost request is a no-op.

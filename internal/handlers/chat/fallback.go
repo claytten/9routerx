@@ -1598,21 +1598,25 @@ func isClientCanceled(ctx context.Context, err error) bool {
 // a role:"system" message is rejected by the Anthropic API.
 // false from compress/inject means nothing changed (or unparseable) — keep original, not a failure.
 func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeNative bool) ([]byte, int, int, int) {
-	if h.TokenSaver == nil {
+	// ts is the EFFECTIVE settings for this request: the authenticated key's
+	// override when it carries one, the operator's global otherwise. Every
+	// check below reads ts, so a per-key override governs exactly this request.
+	ts := h.effectiveTokenSaver(ctx)
+	if ts == nil {
 		return body, 0, 0, 0
 	}
 	// Prompt-injection guard: tag (never block) flagged user content. Early
 	// detection here means operators can see abuse before it reaches upstream.
 	// Toggle via settings.injectionGuardEnabled (off bypasses the scan).
-	if h.TokenSaver.InjectionGuardEnabled() {
+	if ts.InjectionGuardEnabled() {
 		if inj := tokensaver.DetectInjection(body); inj.Flagged {
 			log.Warn("guard", "prompt injection flagged", "reasons", inj.Reasons, "messageId", inj.MessageID)
 		}
 	}
 	out := body
 	var origTokens, savedTokens, savedPct int
-	if h.TokenSaver.RTKEnabled() {
-		rtkCfg := h.TokenSaver.RTKConfig()
+	if ts.RTKEnabled() {
+		rtkCfg := ts.RTKConfig()
 		if next, did := tokensaver.CompressMessagesWithConfig(out, rtkCfg); did {
 			origTokens = len(out) / 4
 			compressedTokens := len(next) / 4
@@ -1631,8 +1635,8 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 			out = next
 		}
 	}
-	if h.TokenSaver.CavemanInputMode() {
-		if next, did := tokensaver.CompressInputMessages(out, h.TokenSaver.CavemanPreserveKeywords()); did {
+	if ts.CavemanInputMode() {
+		if next, did := tokensaver.CompressInputMessages(out, ts.CavemanPreserveKeywords()); did {
 			out = next
 		}
 	}
@@ -1640,31 +1644,31 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 	if claudeNative {
 		inject = tokensaver.InjectSystemPromptClaude
 	}
-	if h.TokenSaver.CavemanEnabled() {
+	if ts.CavemanEnabled() {
 		bypass := false
-		if h.TokenSaver.CavemanAutoClarity() && tokensaver.ShouldBypassCaveman(out) {
+		if ts.CavemanAutoClarity() && tokensaver.ShouldBypassCaveman(out) {
 			bypass = true
 		}
 		if !bypass {
-			prompt := tokensaver.GetCavemanPromptWithLang(h.TokenSaver.CavemanLevel(), h.TokenSaver.CavemanLanguage())
+			prompt := tokensaver.GetCavemanPromptWithLang(ts.CavemanLevel(), ts.CavemanLanguage())
 			if next, did := inject(out, prompt); did {
 				out = next
 			}
 		}
 	}
-	if h.TokenSaver.PonytailEnabled() {
-		prompt := tokensaver.GetPonytailPrompt(h.TokenSaver.PonytailLevel())
+	if ts.PonytailEnabled() {
+		prompt := tokensaver.GetPonytailPrompt(ts.PonytailLevel())
 		if next, did := inject(out, prompt); did {
 			out = next
 		}
 	}
-	if h.TokenSaver.ADHDEnabled() {
-		prompt := tokensaver.GetADHDPrompt(h.TokenSaver.ADHDLevel())
+	if ts.ADHDEnabled() {
+		prompt := tokensaver.GetADHDPrompt(ts.ADHDLevel())
 		if next, did := inject(out, prompt); did {
 			out = next
 		}
 	}
-	if lvl := h.TokenSaver.AntislopLevel(); lvl != "" && lvl != "off" {
+	if lvl := ts.AntislopLevel(); lvl != "" && lvl != "off" {
 		if prompt := antislop.GetPrompt(lvl); prompt != "" {
 			if next, did := inject(out, prompt); did {
 				out = next
@@ -1684,8 +1688,8 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 	// and a shared client would need a lock around every field read to stay
 	// correct. Compress itself fails open on every refusal, so the only cost of
 	// not caching is one struct allocation.
-	if h.TokenSaver.HeadroomEnabled() {
-		if url, timeoutMs := h.TokenSaver.HeadroomEndpoint(); url != "" {
+	if ts.HeadroomEnabled() {
+		if url, timeoutMs := ts.HeadroomEndpoint(); url != "" {
 			client := headroom.NewClient(url, "", nil)
 			if next, did, err := client.Compress(ctx, out, "", timeoutMs); err == nil && did {
 				out = next
@@ -1695,13 +1699,13 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 	// Global system prompt, last in the chain so the prefix stays the first
 	// thing the model reads and the suffix its last word — after every style
 	// prompt has been appended in between.
-	if h.TokenSaver.SystemPromptEnabled() {
-		if prefix := h.TokenSaver.SystemPromptPrefix(); prefix != "" {
+	if ts.SystemPromptEnabled() {
+		if prefix := ts.SystemPromptPrefix(); prefix != "" {
 			if next, did := tokensaver.InjectPrefixSystemPrompt(out, prefix, claudeNative); did {
 				out = next
 			}
 		}
-		if suffix := h.TokenSaver.SystemPromptSuffix(); suffix != "" {
+		if suffix := ts.SystemPromptSuffix(); suffix != "" {
 			if next, did := tokensaver.InjectSuffixSystemPrompt(out, suffix, claudeNative); did {
 				out = next
 			}
