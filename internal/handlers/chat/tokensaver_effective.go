@@ -18,8 +18,14 @@ import (
 
 type tokenSaverCtxKey struct{}
 
-// withEffectiveTokenSaver stashes the resolved config for this request.
+// withEffectiveTokenSaver stashes the resolved config for this request. It
+// also installs the per-request token-saver trace (once) at the same sites,
+// so every entry point that resolves effective settings starts tracing and
+// both the success and failure usage loggers can read the finished trace.
 func withEffectiveTokenSaver(ctx context.Context, cfg *shared.TokenSaverConfig) context.Context {
+	if tokenSaverTraceFrom(ctx) == nil {
+		ctx, _ = withTokenSaverTrace(ctx)
+	}
 	return context.WithValue(ctx, tokenSaverCtxKey{}, cfg)
 }
 

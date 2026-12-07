@@ -4,6 +4,8 @@
 package integration
 
 import (
+	"context"
+	json "encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -56,5 +58,42 @@ func TestPerKeyTokenSaverOverridesGlobal(t *testing.T) {
 
 	if got := upstream.Count(); got != 2 {
 		t.Fatalf("upstream received %d requests, want 2 (both keys, same connection)", got)
+	}
+
+	// The override request's stored detail carries the token-saver trace that
+	// acted on it; the plain key's detail (global savers off) carries none.
+	details, _, err := env.Repo.GetRequestDetailsPaged(context.Background(), 10, 0, "")
+	if err != nil {
+		t.Fatalf("read request details: %v", err)
+	}
+	cavemanRows, plainRows := 0, 0
+	for _, row := range details {
+		data, err := env.Repo.GetRequestDetailByID(row.ID)
+		if err != nil {
+			t.Fatalf("read request detail %s: %v", row.ID, err)
+		}
+		var payload struct {
+			TokenSaver []struct {
+				Tool string `json:"tool"`
+			} `json:"tokenSaver"`
+		}
+		if err := json.Unmarshal([]byte(data), &payload); err != nil {
+			t.Fatalf("unmarshal request detail %s: %v", row.ID, err)
+		}
+		if len(payload.TokenSaver) == 0 {
+			plainRows++
+			continue
+		}
+		for _, e := range payload.TokenSaver {
+			if e.Tool == "caveman" {
+				cavemanRows++
+			}
+		}
+	}
+	if cavemanRows == 0 {
+		t.Error("no stored request detail carries a tokenSaver caveman entry for the override key")
+	}
+	if plainRows == 0 {
+		t.Error("no stored request detail is trace-free for the plain key (default-OFF row must stay keyless)")
 	}
 }

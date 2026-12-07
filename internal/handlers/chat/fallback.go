@@ -1605,12 +1605,18 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 	if ts == nil {
 		return body, 0, 0, 0
 	}
+	// trace records only real effects below; nil-safe, so a request whose ctx
+	// never installed one (older paths, direct unit calls) records nowhere.
+	trace := tokenSaverTraceFrom(ctx)
 	// Prompt-injection guard: tag (never block) flagged user content. Early
 	// detection here means operators can see abuse before it reaches upstream.
 	// Toggle via settings.injectionGuardEnabled (off bypasses the scan).
 	if ts.InjectionGuardEnabled() {
 		if inj := tokensaver.DetectInjection(body); inj.Flagged {
 			log.Warn("guard", "prompt injection flagged", "reasons", inj.Reasons, "messageId", inj.MessageID)
+			// Reasons are matched regex strings, not fixed labels, and the
+			// flagged text itself is never recorded — only the count.
+			trace.add(tokenSaverTraceEntry{Tool: "injectionGuard", Detail: strconv.Itoa(len(inj.Reasons))})
 		}
 	}
 	out := body
@@ -1632,11 +1638,13 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 				"saved_est", savedTokens,
 				"saved_pct", fmt.Sprintf("%d%%", savedPct),
 			)
+			trace.add(tokenSaverTraceEntry{Tool: "rtk", SavedTokens: savedTokens, SavedPercent: savedPct})
 			out = next
 		}
 	}
 	if ts.CavemanInputMode() {
 		if next, did := tokensaver.CompressInputMessages(out, ts.CavemanPreserveKeywords()); did {
+			trace.add(tokenSaverTraceEntry{Tool: "cavemanInput"})
 			out = next
 		}
 	}
@@ -1649,9 +1657,12 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 		if ts.CavemanAutoClarity() && tokensaver.ShouldBypassCaveman(out) {
 			bypass = true
 		}
-		if !bypass {
+		if bypass {
+			trace.add(tokenSaverTraceEntry{Tool: "cavemanBypass", Detail: "autoClarity"})
+		} else {
 			prompt := tokensaver.GetCavemanPromptWithLang(ts.CavemanLevel(), ts.CavemanLanguage())
 			if next, did := inject(out, prompt); did {
+				trace.add(tokenSaverTraceEntry{Tool: "caveman", Level: ts.CavemanLevel(), Detail: ts.CavemanLanguage()})
 				out = next
 			}
 		}
@@ -1659,18 +1670,21 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 	if ts.PonytailEnabled() {
 		prompt := tokensaver.GetPonytailPrompt(ts.PonytailLevel())
 		if next, did := inject(out, prompt); did {
+			trace.add(tokenSaverTraceEntry{Tool: "ponytail", Level: ts.PonytailLevel()})
 			out = next
 		}
 	}
 	if ts.ADHDEnabled() {
 		prompt := tokensaver.GetADHDPrompt(ts.ADHDLevel())
 		if next, did := inject(out, prompt); did {
+			trace.add(tokenSaverTraceEntry{Tool: "adhd", Level: ts.ADHDLevel()})
 			out = next
 		}
 	}
 	if lvl := ts.AntislopLevel(); lvl != "" && lvl != "off" {
 		if prompt := antislop.GetPrompt(lvl); prompt != "" {
 			if next, did := inject(out, prompt); did {
+				trace.add(tokenSaverTraceEntry{Tool: "antislop", Level: lvl})
 				out = next
 			}
 		}
@@ -1692,6 +1706,7 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 		if url, timeoutMs := ts.HeadroomEndpoint(); url != "" {
 			client := headroom.NewClient(url, "", nil)
 			if next, did, err := client.Compress(ctx, out, "", timeoutMs); err == nil && did {
+				trace.add(tokenSaverTraceEntry{Tool: "headroom"})
 				out = next
 			}
 		}
@@ -1700,15 +1715,28 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 	// thing the model reads and the suffix its last word — after every style
 	// prompt has been appended in between.
 	if ts.SystemPromptEnabled() {
+		didPrefix, didSuffix := false, false
 		if prefix := ts.SystemPromptPrefix(); prefix != "" {
 			if next, did := tokensaver.InjectPrefixSystemPrompt(out, prefix, claudeNative); did {
 				out = next
+				didPrefix = true
 			}
 		}
 		if suffix := ts.SystemPromptSuffix(); suffix != "" {
 			if next, did := tokensaver.InjectSuffixSystemPrompt(out, suffix, claudeNative); did {
 				out = next
+				didSuffix = true
 			}
+		}
+		if didPrefix || didSuffix {
+			detail := "prefix"
+			if didSuffix {
+				detail = "suffix"
+			}
+			if didPrefix && didSuffix {
+				detail = "both"
+			}
+			trace.add(tokenSaverTraceEntry{Tool: "systemPrompt", Detail: detail})
 		}
 	}
 	// serenhope per-key system prompt (port(serenhope) TASK-1.5): the key's
@@ -1720,6 +1748,7 @@ func (h *ChatHandler) applyTokenSavers(ctx context.Context, body []byte, claudeN
 	// request.
 	if apiKey := middleware.AuthenticatedApiKeyFromContext(ctx); apiKey != nil && apiKey.SystemPrompt != "" {
 		if next, did := tokensaver.InjectKeySystemPrompt(out, claudeNative, apiKey.SystemPrompt); did {
+			trace.add(tokenSaverTraceEntry{Tool: "keySystemPrompt"})
 			out = next
 		}
 	}
