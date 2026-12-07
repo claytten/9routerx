@@ -8,6 +8,7 @@
   import Button from '../lib/ui/Button.svelte'
   import { copyToClipboard } from '../lib/clipboard'
   import { api, type Settings } from '../api/client'
+  import TokenSaverTargetingPanel from './TokenSaverTargetingPanel.svelte'
 
   interface Props {
     settings?: Settings
@@ -1929,6 +1930,11 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
       </div>
     {/if}
   </Card>
+
+  <!-- Bulk targeting: apply one tool's settings to a set of ACTIVE keys, and
+       inspect which keys currently enable a tool. Only ACTIVE keys are written;
+       a paused key is never silently reconfigured. -->
+  <TokenSaverTargetingPanel globals={settings as unknown as Record<string, unknown>} />
 </div>
 
 <!-- MODAL: Headroom Setup & Configuration -->

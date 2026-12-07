@@ -54,6 +54,13 @@ type Repo struct {
 	// per Repo and every key read afterward picks the matching column list.
 	perKeyColsOnce sync.Once
 	perKeyCols     bool
+	// tokenSaverColOnce/tokenSaverCol cache whether the apiKeys table carries
+	// the per-key token saver override. Probed separately from perKeyCols and
+	// named for tokenSaver specifically: a shared database can carry the
+	// serenhope set and still predate this column, and selecting a missing
+	// column would fail every key read instead of degrading to "".
+	tokenSaverColOnce sync.Once
+	tokenSaverCol     bool
 	// usageTeamColOnce/usageTeamCol cache whether usageHistory carries the
 	// tenant cost-center column (billingTeamId). InsertUsageHistory stamps it
 	// when present and drops the stamp when not, the same degradation the

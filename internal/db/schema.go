@@ -440,6 +440,12 @@ var goOnlyColumns = [][3]string{
 	{"apiKeys", "usedRequests", "INTEGER DEFAULT 0"},
 	{"apiKeys", "requestResetInterval", "INTEGER DEFAULT 0"},
 	{"apiKeys", "requestResetAt", "TEXT DEFAULT ''"},
+	// Per-key token saver override: the whole validated JSON document an
+	// operator saved for one key, so a key can run a different compression
+	// mix than the global token saver config. "" means no override — the key
+	// inherits whatever the global settings carry — which is what every key
+	// written before the column existed must keep meaning.
+	{"apiKeys", "tokenSaver", "TEXT DEFAULT ''"},
 	// Per-custom-provider capacity limits (docs/provider-limits-plan.md). These
 	// bound what one upstream endpoint tolerates, which is a different axis from
 	// the apiKeys limits above (what one caller may spend): a custom provider is

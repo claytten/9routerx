@@ -735,7 +735,7 @@ func (h *ChatHandler) handleJSONResponse(ctx context.Context, w http.ResponseWri
 			// under `usage`, so ParseResponseUsage finds nothing there.
 			translator.SetUsage(ctx, usage)
 		}
-		if h.SemanticCache != nil && h.SemanticCache.Enabled() {
+		if h.semanticCacheRequestActive(ctx) {
 			if cachedReq := semanticcache.CachedRequestFromContext(ctx); cachedReq != nil {
 				_ = h.SemanticCache.Store(ctx, cachedReq, body, "application/json")
 			}
@@ -759,7 +759,7 @@ func (h *ChatHandler) handleJSONResponse(ctx context.Context, w http.ResponseWri
 		handlerutil.WriteJSONError(w, http.StatusBadGateway, errMsg)
 		return errors.New(errMsg)
 	}
-	if h.SemanticCache != nil && h.SemanticCache.Enabled() {
+	if h.semanticCacheRequestActive(ctx) {
 		if cachedReq := semanticcache.CachedRequestFromContext(ctx); cachedReq != nil {
 			_ = h.SemanticCache.Store(ctx, cachedReq, translated, "application/json")
 		}

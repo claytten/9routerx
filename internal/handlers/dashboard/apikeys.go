@@ -147,6 +147,12 @@ func (h *DashboardHandler) HandleGetApiKeys(w http.ResponseWriter, r *http.Reque
 			"usedRequests":         k.UsedRequests,
 			"requestResetInterval": k.RequestResetInterval,
 			"requestResetAt":       k.RequestResetAt,
+			// The per-key token saver override travels with the row for the
+			// same at-a-glance reason: the editor seeds its document from this
+			// listing and the row badge reads whether an override is set, so a
+			// key without it here read as "inherits global" no matter what was
+			// stored. An empty string is the meaningful "no override" value.
+			"tokenSaver": k.TokenSaver,
 		})
 	}
 	handlerutil.WriteJSON(w, http.StatusOK, sanitized)

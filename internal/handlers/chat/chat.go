@@ -136,13 +136,17 @@ func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Reque
 	// Record the dispatching key so the outbound guardrail tap can resolve the
 	// right policy. A keyless caller leaves it unset and the tap stays inert.
 	ctx = withGuardrailKey(ctx, requestKeyID(r))
+	// Per-request EFFECTIVE token-saver settings, resolved once from the
+	// authenticated key override; applyTokenSavers and the semantic-cache
+	// gates read this instead of the raw global.
+	ctx = withEffectiveTokenSaver(ctx, h.resolveTokenSaverFor(ctx))
 
 	// Check prompt/response cache for non-streaming requests before model
 	// resolution: a hit answers the turn without touching a provider, so it
 	// must not depend on the model resolving. resolveModel below is what turns
 	// an unknown model into a 400, and a cached answer for a model that has
 	// since been retired is still the answer this client already paid for.
-	if !reqBody.Stream && !handlerutil.IsProbeContext(ctx) && h.SemanticCache != nil && h.SemanticCache.Enabled() {
+	if !reqBody.Stream && !handlerutil.IsProbeContext(ctx) && h.semanticCacheRequestActive(ctx) {
 		var openAIReq translator.OpenAIRequest
 		if err := json.Unmarshal(body, &openAIReq); err == nil {
 			if entry, score, hit := h.SemanticCache.Lookup(ctx, &openAIReq); hit {
@@ -172,7 +176,7 @@ func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Reque
 	// uses the same BuildCacheKey as the non-streaming lane, namespaced into its
 	// own lane so a stream answer never serves a non-stream request.
 	if reqBody.Stream && !handlerutil.IsProbeContext(ctx) && StreamingSemanticCacheEnabled() &&
-		h.SemanticCache != nil && h.SemanticCache.Enabled() {
+		h.semanticCacheRequestActive(ctx) {
 		var openAIReq translator.OpenAIRequest
 		if err := json.Unmarshal(body, &openAIReq); err == nil {
 			if entry, score, hit := h.SemanticCache.Lookup(ctx, &openAIReq); hit {
@@ -197,7 +201,7 @@ func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Reque
 	// Only non-streaming requests: a streamed answer cannot be replayed as a
 	// whole, and hashing it would mean buffering the response this layer exists
 	// to avoid.
-	if !reqBody.Stream && !handlerutil.IsProbeContext(ctx) && h.PromptCache != nil && h.SemanticCache != nil && h.SemanticCache.Enabled() {
+	if !reqBody.Stream && !handlerutil.IsProbeContext(ctx) && h.PromptCache != nil && h.semanticCacheRequestActive(ctx) {
 		if key, ok := promptcache.HashRequest(reqBody.Model, body); ok {
 			if entry, hit := h.PromptCache.Get(key); hit {
 				w.Header().Set("Content-Type", entry.ContentType)
@@ -469,6 +473,10 @@ func (h *ChatHandler) HandleMessages(w http.ResponseWriter, r *http.Request) {
 	// policy scoped to it. A keyless caller leaves it unset and the tap stays
 	// inert.
 	ctx = withGuardrailKey(ctx, requestKeyID(r))
+	// Per-request EFFECTIVE token-saver settings, resolved once from the
+	// authenticated key override; applyTokenSavers and the semantic-cache
+	// gates read this instead of the raw global.
+	ctx = withEffectiveTokenSaver(ctx, h.resolveTokenSaverFor(ctx))
 	// Body-size input estimate for streams whose upstream ignores
 	// include_usage: the translator falls back to it in the terminal usage
 	// block so the client's meter still moves. Inline base64 media makes the

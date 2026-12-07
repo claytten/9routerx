@@ -3,6 +3,7 @@ package dashboard
 
 import (
 	json "encoding/json/v2"
+	rawjson "encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -85,6 +86,14 @@ func (h *DashboardHandler) HandleUpdateApiKey(w http.ResponseWriter, r *http.Req
 		Permissions          *string  `json:"permissions"`
 		RequestLimit         *int64   `json:"requestLimit"`
 		RequestResetInterval *int     `json:"requestResetInterval"`
+		// Per-key token saver override. A raw message so the whole JSON
+		// document can be validated and re-serialized rather than decoded into
+		// a loose map: an omitted field leaves the stored override alone, an
+		// empty string clears it back to "inherit the global config", and a
+		// non-empty document REPLACES what was stored (no merge). rawjson is
+		// the stdlib alias used only for the RawMessage byte-slice type; the
+		// document itself is validated by validateTokenSaver below.
+		TokenSaver *rawjson.RawMessage `json:"tokenSaver"`
 	}
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &req); err != nil {
@@ -276,6 +285,41 @@ func (h *DashboardHandler) HandleUpdateApiKey(w http.ResponseWriter, r *http.Req
 		}
 		requestInterval = *req.RequestResetInterval
 	}
+	// Per-key token saver override. Validated with every other field before the
+	// first write, so a refused body leaves the stored override exactly as it
+	// was. An omitted field is left alone; an empty document is a deliberate
+	// "inherit the global config"; a non-empty one replaces the stored value
+	// whole (no merge with what was there).
+	tokenSaver := ""
+	haveTokenSaver := false
+	if req.TokenSaver != nil {
+		haveTokenSaver = true
+		// The dashboard sends tokenSaver as a JSON STRING holding the
+		// serialized document, while API clients may send the object form.
+		// Normalize both to the document before validating: a quoted literal
+		// is unquoted, an object is used as-is, and empty/null clears.
+		trimmed := strings.TrimSpace(string(*req.TokenSaver))
+		switch {
+		case trimmed == "" || trimmed == "null":
+			tokenSaver = ""
+		case trimmed[0] == '"':
+			var doc string
+			if err := rawjson.Unmarshal([]byte(trimmed), &doc); err != nil {
+				handlerutil.WriteJSONError(w, http.StatusBadRequest, "tokenSaver: invalid JSON string")
+				return
+			}
+			tokenSaver = doc
+		case trimmed[0] == '{':
+			tokenSaver = trimmed
+		default:
+			handlerutil.WriteJSONError(w, http.StatusBadRequest, "tokenSaver: must be a JSON object or string")
+			return
+		}
+		if err := validateTokenSaver(tokenSaver); err != nil {
+			handlerutil.WriteJSONError(w, http.StatusBadRequest, "tokenSaver: "+err.Error())
+			return
+		}
+	}
 	// Write-ahead audit: every validated value is already in hand, so the
 	// entry describes the state this request is about to store. Optional axes
 	// appear only when the request set them, so an omitted field never reads
@@ -300,6 +344,12 @@ func (h *DashboardHandler) HandleUpdateApiKey(w http.ResponseWriter, r *http.Req
 	}
 	if req.Access != nil {
 		after["access"] = accessPatterns
+	}
+	// Record that the override changed and how large it is, not its contents:
+	// a system-prompt prefix is operator text, and the audit trail has no
+	// reason to carry it.
+	if haveTokenSaver {
+		after["tokenSaver"] = map[string]any{"cleared": tokenSaver == "", "bytes": len(tokenSaver)}
 	}
 	h.recordAudit(r, AuditActionUpdateKey, id, apiKeyAuditState(existing), after)
 
@@ -378,6 +428,14 @@ func (h *DashboardHandler) HandleUpdateApiKey(w http.ResponseWriter, r *http.Req
 	}
 	if req.RequestLimit != nil || req.RequestResetInterval != nil {
 		if err := h.Repo.SetApiKeyRequestLimit(id, requestLimit, requestInterval); err != nil {
+			handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	// The token saver override writes only when the request set it, so an edit
+	// that touches another axis never resets it.
+	if haveTokenSaver {
+		if err := h.Repo.SetApiKeyTokenSaver(id, tokenSaver); err != nil {
 			handlerutil.WriteJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

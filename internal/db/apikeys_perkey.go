@@ -58,6 +58,18 @@ func (r *Repo) SetApiKeyPermissions(id, permissions string) error {
 	return nil
 }
 
+// SetApiKeyTokenSaver stores the key's token saver override: the whole
+// validated JSON document the operator saved, or "" to inherit the global
+// token saver config. The JSON is validated by the dashboard handler before it
+// reaches here.
+func (r *Repo) SetApiKeyTokenSaver(id, value string) error {
+	_, err := r.db.Exec(`UPDATE apiKeys SET tokenSaver = ? WHERE id = ?`, value, id)
+	if err != nil {
+		return fmt.Errorf("set api key token saver %s: %w", id, err)
+	}
+	return nil
+}
+
 // SetApiKeyRequestLimit caps the requests a key may send per interval. The
 // interval is whole minutes; 0 makes the cap lifetime — the counter still
 // grows, but it never rolls over, so an exhausted key stays exhausted until

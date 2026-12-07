@@ -213,6 +213,12 @@ export interface APIKey {
   requestResetInterval?: number
   /** RFC3339 stamp of the request window's start. Empty means none opened yet. */
   requestResetAt?: string
+  /**
+   * The key's per-key token saver override: a COMPLETE config naming which
+   * savers run for this key and at what level. An empty or absent value means
+   * "inherit the global Token Saver settings".
+   */
+  tokenSaver?: string
 }
 
 export interface APIKeyPolicy {
@@ -241,6 +247,13 @@ export interface APIKeyPolicy {
   requestLimit?: number
   /** Window length in minutes. 0 makes the cap lifetime. */
   requestResetInterval?: number
+  /**
+   * Replaces the key's token saver override with the given JSON document
+   * (a COMPLETE config). An empty string clears the override — the key then
+   * inherits the global Token Saver settings. Omit the field to leave the
+   * stored value unchanged.
+   */
+  tokenSaver?: string
 }
 
 /** A reusable policy template (F-3). Keys inherit its limits as defaults. */

@@ -53,6 +53,14 @@ const apiKeyColumnsPerKey = apiKeyColumns + `,
 	ipWhitelist, systemPrompt, permissions,
 	requestLimit, usedRequests, requestResetInterval, requestResetAt`
 
+// apiKeyColumnsTokenSaver is the per-key read plus the per-key token saver
+// override column. It is its own level because a shared database can carry the
+// serenhope governance set and still predate tokenSaver — probed separately, a
+// table missing the column degrades to apiKeyColumnsPerKey instead of failing
+// every key listing.
+const apiKeyColumnsTokenSaver = apiKeyColumnsPerKey + `,
+	tokenSaver`
+
 // apiKeySchemaLevel names how much of the apiKeys governance column set the
 // table in hand carries. The levels stack: a table that answers the per-key
 // read also carries the budget columns, and a budget table also carries the
@@ -66,6 +74,7 @@ const (
 	apiKeySchemaLegacy apiKeySchemaLevel = iota // pre-F-2 columns only
 	apiKeySchemaBudget                          // + F-2 budget columns
 	apiKeySchemaPerKey                          // + serenhope per-key columns
+	apiKeySchemaTokenSaver                      // + per-key token saver override
 )
 
 // perKeyColumnsPresent reports whether the apiKeys table carries the serenhope
@@ -101,6 +110,40 @@ func (r *Repo) perKeyColumnsPresent() bool {
 		_ = rows.Err()
 	})
 	return r.perKeyCols
+}
+
+// tokenSaverColumnPresent reports whether the apiKeys table carries the per-key
+// token saver override. It is probed separately from the serenhope set — and
+// names tokenSaver specifically, not a column the earlier set happens to have —
+// because a shared database can have been upgraded partway: carrying the
+// serenhope columns is no evidence it carries tokenSaver, and selecting a
+// missing column would fail every key read rather than degrade.
+func (r *Repo) tokenSaverColumnPresent() bool {
+	if r == nil || r.db == nil {
+		return false
+	}
+	r.tokenSaverColOnce.Do(func() {
+		rows, err := r.db.QueryContext(context.Background(), `PRAGMA table_info(apiKeys)`)
+		if err != nil {
+			return
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var cid int
+			var name, ctype string
+			var notNull, pk int
+			var dflt sql.NullString
+			if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+				return
+			}
+			if name == "tokenSaver" {
+				r.tokenSaverCol = true
+				return
+			}
+		}
+		_ = rows.Err()
+	})
+	return r.tokenSaverCol
 }
 
 // usageTeamColumnPresent reports whether usageHistory carries the tenant
@@ -174,9 +217,13 @@ func (r *Repo) budgetColumnsPresent() bool {
 }
 
 // apiKeySchema resolves the level the apiKeys table in hand supports: the
-// per-key read when the serenhope columns exist, otherwise the budget read
-// when the F-2 columns exist, otherwise the pre-F-2 read.
+// token-saver read when that column exists, otherwise the per-key read when the
+// serenhope columns exist, otherwise the budget read when the F-2 columns
+// exist, otherwise the pre-F-2 read.
 func (r *Repo) apiKeySchema() apiKeySchemaLevel {
+	if r.tokenSaverColumnPresent() {
+		return apiKeySchemaTokenSaver
+	}
 	if r.perKeyColumnsPresent() {
 		return apiKeySchemaPerKey
 	}
@@ -192,6 +239,8 @@ func (r *Repo) apiKeySchema() apiKeySchemaLevel {
 // gets.
 func (r *Repo) apiKeyColumnsFor() string {
 	switch r.apiKeySchema() {
+	case apiKeySchemaTokenSaver:
+		return apiKeyColumnsTokenSaver
 	case apiKeySchemaPerKey:
 		return apiKeyColumnsPerKey
 	case apiKeySchemaBudget:
@@ -230,6 +279,10 @@ func apiKeyScan(k *models.APIKey, level apiKeySchemaLevel) (dest []any, apply fu
 	var requestLimit, usedRequests int64
 	var requestResetInterval int
 	var requestResetAt string
+	// Per-key token saver override. A plain string: "" is the meaningful
+	// "inherit the global config" value, the same convention the other
+	// DEFAULT '' governance columns use.
+	var tokenSaver string
 	dest = []any{&k.ID, &k.Key, &nameVal, &machineVal, &k.IsActive, &k.CreatedAt,
 		&rateRPM, &rateTPM, &rateConc, &tokenQuota, &queueTimeout, &keyHash, &lookupHash, &keyDisplay,
 		&expiresAt, &lastUsedAt, &usedCount, &metadata, &planID}
@@ -240,6 +293,9 @@ func apiKeyScan(k *models.APIKey, level apiKeySchemaLevel) (dest []any, apply fu
 		dest = append(dest, &dailyCostLimit, &costSpent, &costDay,
 			&ipWhitelist, &systemPrompt, &permissions,
 			&requestLimit, &usedRequests, &requestResetInterval, &requestResetAt)
+	}
+	if level >= apiKeySchemaTokenSaver {
+		dest = append(dest, &tokenSaver)
 	}
 	apply = func() {
 		applyApiKeyNulls(k, nameVal, machineVal, rateRPM, rateTPM, rateConc, tokenQuota, queueTimeout, usedCount,
@@ -262,6 +318,9 @@ func apiKeyScan(k *models.APIKey, level apiKeySchemaLevel) (dest []any, apply fu
 			k.UsedRequests = usedRequests
 			k.RequestResetInterval = requestResetInterval
 			k.RequestResetAt = requestResetAt
+		}
+		if level >= apiKeySchemaTokenSaver {
+			k.TokenSaver = tokenSaver
 		}
 	}
 	return dest, apply
