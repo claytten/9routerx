@@ -27,6 +27,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -156,6 +157,7 @@ jobs:
     name: Changelog fragment
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -215,6 +217,9 @@ jobs:
           while IFS= read -r f; do
             [ -z "${f}" ] && continue
             case "${f}" in
+              # D9-FA-7: README.md can document a behaviour change (wrong
+              # env var name, wrong knob). Treat it as NOT docs-only.
+              README.md) DOCS_ONLY=false; break ;;
               docs/*|*.md) ;;
               *) DOCS_ONLY=false; break ;;
             esac
@@ -237,6 +242,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -338,6 +344,7 @@ jobs:
   windows-service:
     name: Service tests (Windows)
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -392,6 +399,7 @@ jobs:
   race:
     name: Race detector
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -435,6 +443,7 @@ jobs:
   integration:
     name: Integration tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -477,6 +486,7 @@ jobs:
   docker:
     name: Build Docker image (verify only)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -519,6 +529,7 @@ jobs:
   cross:
     name: Cross-compile
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
