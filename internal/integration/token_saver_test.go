@@ -62,11 +62,17 @@ func TestPerKeyTokenSaverOverridesGlobal(t *testing.T) {
 
 	// The override request's stored detail carries the token-saver trace that
 	// acted on it; the plain key's detail (global savers off) carries none.
-	details, _, err := env.Repo.GetRequestDetailsPaged(context.Background(), 10, 0, "")
+	// The two requests share a connection and the stored apiKey is the
+	// upstream one, so rows are bound by count: exactly these two rows, and
+	// exactly one carries a caveman entry while the other stays trace-free.
+	details, total, err := env.Repo.GetRequestDetailsPaged(context.Background(), 10, 0, "")
 	if err != nil {
 		t.Fatalf("read request details: %v", err)
 	}
-	cavemanRows, plainRows := 0, 0
+	if total != 2 || len(details) != 2 {
+		t.Fatalf("request details = %d rows (total %d), want exactly the 2 requests", len(details), total)
+	}
+	cavemanRows, traceFreeRows := 0, 0
 	for _, row := range details {
 		data, err := env.Repo.GetRequestDetailByID(row.ID)
 		if err != nil {
@@ -81,7 +87,7 @@ func TestPerKeyTokenSaverOverridesGlobal(t *testing.T) {
 			t.Fatalf("unmarshal request detail %s: %v", row.ID, err)
 		}
 		if len(payload.TokenSaver) == 0 {
-			plainRows++
+			traceFreeRows++
 			continue
 		}
 		for _, e := range payload.TokenSaver {
@@ -90,10 +96,10 @@ func TestPerKeyTokenSaverOverridesGlobal(t *testing.T) {
 			}
 		}
 	}
-	if cavemanRows == 0 {
-		t.Error("no stored request detail carries a tokenSaver caveman entry for the override key")
+	if cavemanRows != 1 {
+		t.Errorf("caveman trace entry appears in %d rows, want exactly 1 (the override request)", cavemanRows)
 	}
-	if plainRows == 0 {
-		t.Error("no stored request detail is trace-free for the plain key (default-OFF row must stay keyless)")
+	if traceFreeRows != 1 {
+		t.Errorf("trace-free rows = %d, want exactly 1 (the plain request; default-OFF row must stay keyless)", traceFreeRows)
 	}
 }

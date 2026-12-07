@@ -4,8 +4,10 @@ package chat
 import (
 	"context"
 	json "encoding/json/v2"
+	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"9routerx/proxy/internal/db"
@@ -188,10 +190,13 @@ func TestTokenSaverTrace_UsageDetailPayload(t *testing.T) {
 		name      string
 		withTrace bool
 		withEntry bool
+		fail      bool
 	}{
 		{name: "default_no_trace_no_key"},
 		{name: "empty_trace_no_key", withTrace: true},
 		{name: "caveman_trace_has_entry", withTrace: true, withEntry: true},
+		{name: "failure_caveman_trace_has_entry", withTrace: true, withEntry: true, fail: true},
+		{name: "failure_no_trace_no_key", fail: true},
 	}
 
 	for _, tt := range tests {
@@ -211,7 +216,11 @@ func TestTokenSaverTrace_UsageDetailPayload(t *testing.T) {
 
 			info := &UsageLogInfo{Provider: "test-provider", Model: "test-model", ConnectionID: "conn-" + tt.name}
 			usage := &translator.OpenAIUsage{PromptTokens: 100, CompletionTokens: 20}
-			h.LogUsage(ctx, info, usage, 120, []byte(`{"messages":[{"role":"user","content":"test"}]}`), nil)
+			if tt.fail {
+				h.LogFailure(ctx, info, usage, fmt.Errorf("upstream exploded"), 120, []byte(`{"messages":[{"role":"user","content":"test"}]}`), nil)
+			} else {
+				h.LogUsage(ctx, info, usage, 120, []byte(`{"messages":[{"role":"user","content":"test"}]}`), nil)
+			}
 
 			var dataStr string
 			err := database.QueryRow(`SELECT data FROM requestDetails WHERE connectionId = ? ORDER BY rowid DESC LIMIT 1`, info.ConnectionID).Scan(&dataStr)
@@ -241,5 +250,129 @@ func TestTokenSaverTrace_UsageDetailPayload(t *testing.T) {
 				t.Fatalf("tokenSaver entries = %+v, want one caveman/full entry", entries)
 			}
 		})
+	}
+}
+
+// TestTokenSaverTrace_DefaultPayloadByteIdentical pins that an untraced request
+// stores exactly the payload it stored before the trace existed: no tokenSaver
+// key and no other stray field.
+func TestTokenSaverTrace_DefaultPayloadByteIdentical(t *testing.T) {
+	database, cleanup := setupChatTestDB(t)
+	defer cleanup()
+	h := NewChatHandler(db.NewRepo(database))
+
+	info := &UsageLogInfo{Provider: "p", Model: "m", ConnectionID: "conn-identical"}
+	usage := &translator.OpenAIUsage{PromptTokens: 1, CompletionTokens: 2}
+	h.LogUsage(context.Background(), info, usage, 10, []byte(`{"messages":[]}`), nil)
+
+	var dataStr string
+	if err := database.QueryRow(`SELECT data FROM requestDetails WHERE connectionId = ?`, info.ConnectionID).Scan(&dataStr); err != nil {
+		t.Fatalf("query requestDetails: %v", err)
+	}
+	if strings.Contains(dataStr, `"tokenSaver"`) {
+		t.Fatalf("default payload carries a tokenSaver key: %s", dataStr)
+	}
+}
+
+// TestTokenSaverTrace_RecordsEachTool drives every recorded branch once and
+// asserts the entry it produces, so a branch that stops recording is caught.
+func TestTokenSaverTrace_RecordsEachTool(t *testing.T) {
+	tests := []struct {
+		name   string
+		enable func(h *ChatHandler)
+		body   string
+		want   tokenSaverTraceEntry
+	}{
+		{
+			name:   "ponytail",
+			enable: func(h *ChatHandler) { h.TokenSaver.SetPonytail(true, "full") },
+			body:   `{"messages":[{"role":"user","content":"hi"}]}`,
+			want:   tokenSaverTraceEntry{Tool: "ponytail", Level: "full"},
+		},
+		{
+			name:   "adhd",
+			enable: func(h *ChatHandler) { h.TokenSaver.SetADHD(true, "full") },
+			body:   `{"messages":[{"role":"user","content":"hi"}]}`,
+			want:   tokenSaverTraceEntry{Tool: "adhd", Level: "full"},
+		},
+		{
+			name:   "antislop",
+			enable: func(h *ChatHandler) { h.TokenSaver.SetAntislopLevel("full") },
+			body:   `{"messages":[{"role":"user","content":"hi"}]}`,
+			want:   tokenSaverTraceEntry{Tool: "antislop", Level: "full"},
+		},
+		{
+			name:   "systemPrompt",
+			enable: func(h *ChatHandler) { h.TokenSaver.SetSystemPrompt(true, "be brief", "") },
+			body:   `{"messages":[{"role":"user","content":"hi"}]}`,
+			want:   tokenSaverTraceEntry{Tool: "systemPrompt", Detail: "prefix"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, cleanup := setupHandlerForForward(t)
+			defer cleanup()
+			allSaversOff(t, h)
+			tt.enable(h)
+
+			ctx, tr := withTokenSaverTrace(context.Background())
+			h.applyTokenSavers(ctx, []byte(tt.body), false)
+			entries := tr.snapshot()
+			if len(entries) != 1 || entries[0] != tt.want {
+				t.Fatalf("entries = %+v, want exactly %+v", entries, tt.want)
+			}
+		})
+	}
+}
+
+// TestTokenSaverTrace_EnabledButNoopRecordsNothing: a saver switched on that
+// cannot change this body (RTK on a body with no tool output) leaves no entry.
+func TestTokenSaverTrace_EnabledButNoopRecordsNothing(t *testing.T) {
+	h, cleanup := setupHandlerForForward(t)
+	defer cleanup()
+	allSaversOff(t, h)
+	h.TokenSaver.SetRTK(true)
+
+	ctx, tr := withTokenSaverTrace(context.Background())
+	h.applyTokenSavers(ctx, []byte(`{"messages":[{"role":"user","content":"short"}]}`), false)
+	if !tr.Empty() {
+		t.Fatalf("entries = %+v, want none when RTK changed nothing", tr.snapshot())
+	}
+}
+
+// TestTokenSaverTrace_SnapshotIsolated: a snapshot handed to the logger does not
+// change when the trace is appended to afterwards.
+func TestTokenSaverTrace_SnapshotIsolated(t *testing.T) {
+	_, tr := withTokenSaverTrace(context.Background())
+	tr.add(tokenSaverTraceEntry{Tool: "rtk"})
+	snap := tr.snapshot()
+	tr.add(tokenSaverTraceEntry{Tool: "caveman"})
+	if len(snap) != 1 || snap[0].Tool != "rtk" {
+		t.Fatalf("snapshot = %+v, want it frozen at [rtk] after a later add", snap)
+	}
+	if len(tr.snapshot()) != 2 {
+		t.Fatalf("live trace = %+v, want both entries", tr.snapshot())
+	}
+}
+
+// TestTokenSaverTrace_FusionLegsIsolated: the fusion panel calls one closure per
+// leg concurrently on a shared ctx; each leg must get its own trace so entries
+// never cross legs and there is no race on the slice.
+func TestTokenSaverTrace_FusionLegsIsolated(t *testing.T) {
+	h, cleanup := setupHandlerForForward(t)
+	defer cleanup()
+
+	ctx, parent := withTokenSaverTrace(context.Background())
+	legA := h.makePanelCall([]byte(`{"messages":[]}`), "model-a", "combo")
+	legB := h.makePanelCall([]byte(`{"messages":[]}`), "model-b", "combo")
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); _ = legA(ctx) }()
+	go func() { defer wg.Done(); _ = legB(ctx) }()
+	wg.Wait()
+
+	if !parent.Empty() {
+		t.Fatalf("shared fusion trace = %+v, want legs to record into their own traces", parent.snapshot())
 	}
 }

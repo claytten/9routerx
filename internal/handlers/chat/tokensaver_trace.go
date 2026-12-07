@@ -1,7 +1,10 @@
 // 9RouterX — ported & modified by https://github.com/yanstd888/ — https://t.me/aiclub_id
 package chat
 
-import "context"
+import (
+	"context"
+	"sync"
+)
 
 // This file carries the per-request token-saver TRACE: an ordered record of
 // which token-saver tools actually acted on this request (compressed,
@@ -24,10 +27,11 @@ type tokenSaverTraceEntry struct {
 	SavedPercent int    `json:"savedPercent,omitempty"`
 }
 
-// tokenSaverTrace accumulates entries for one request. Appends happen only
-// from applyTokenSavers in the request goroutine; reads happen afterwards in
-// the usage logger on the same goroutine, so no synchronization is needed.
+// tokenSaverTrace accumulates entries for one request. Normally one goroutine
+// appends and reads; the mutex covers the fusion panel, where a leg's trace can
+// be appended while the collector reads it.
 type tokenSaverTrace struct {
+	mu      sync.Mutex
 	entries []tokenSaverTraceEntry
 }
 
@@ -35,17 +39,29 @@ func (tr *tokenSaverTrace) add(e tokenSaverTraceEntry) {
 	if tr == nil {
 		return
 	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
 	tr.entries = append(tr.entries, e)
 }
 
 func (tr *tokenSaverTrace) Empty() bool {
-	return tr == nil || len(tr.entries) == 0
+	if tr == nil {
+		return true
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return len(tr.entries) == 0
 }
 
 // snapshot returns a copy so a later append cannot mutate a payload already
 // handed to the logger.
 func (tr *tokenSaverTrace) snapshot() []tokenSaverTraceEntry {
-	if tr.Empty() {
+	if tr == nil {
+		return nil
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if len(tr.entries) == 0 {
 		return nil
 	}
 	out := make([]tokenSaverTraceEntry, len(tr.entries))

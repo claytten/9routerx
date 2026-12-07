@@ -155,6 +155,10 @@ func collectPanel(ctx context.Context, calls []func(context.Context) *fusionResu
 // aborts the upstream HTTP request when the panel moves on without us.
 func (h *ChatHandler) makePanelCall(body []byte, entry, comboName string) func(context.Context) *fusionResult {
 	return func(ctx context.Context) *fusionResult {
+		// Each panel leg runs in its own goroutine off the shared fusion ctx,
+		// so it gets its own token-saver trace: a shared one would race on the
+		// slice and each leg's usage row would carry its siblings' tools.
+		ctx, _ = withTokenSaverTrace(ctx)
 		modelInfo := h.resolveModelEntry(entry)
 		if modelInfo == nil {
 			return &fusionResult{model: entry, err: fmt.Errorf("unresolved model: %s", entry)}
