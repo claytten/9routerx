@@ -137,6 +137,7 @@
   let adhdEnabled = $state(false)
   let adhdLevel = $state('full')
   let antislopLevel = $state('off')
+  let reaAllowEnabled = $state(false)
   let semanticCacheEnabled = $state(false)
   let semanticCacheTTL = $state('1440')
   let semanticCacheMaxEntries = $state('1000')
@@ -271,6 +272,7 @@
       if (typeof settings.adhdEnabled === 'boolean') adhdEnabled = settings.adhdEnabled
       if (typeof settings.adhdLevel === 'string' && settings.adhdLevel) adhdLevel = settings.adhdLevel
       if (typeof settings.antislopLevel === 'string' && settings.antislopLevel) antislopLevel = settings.antislopLevel
+      if (typeof settings.reaAllowEnabled === 'boolean') reaAllowEnabled = settings.reaAllowEnabled
       if (typeof settings.semanticCacheEnabled === 'boolean') semanticCacheEnabled = settings.semanticCacheEnabled
       if (typeof settings.semanticCacheTTL === 'number' && settings.semanticCacheTTL > 0) semanticCacheTTL = String(settings.semanticCacheTTL)
       if (typeof settings.semanticCacheMaxEntries === 'number' && settings.semanticCacheMaxEntries > 0) semanticCacheMaxEntries = String(settings.semanticCacheMaxEntries)
@@ -753,6 +755,11 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
     patchSetting({ antislopLevel: levelId })
   }
 
+  function handleToggleReaAllow(value: boolean) {
+    reaAllowEnabled = value
+    patchSetting({ reaAllowEnabled: value })
+  }
+
   function copyInstallCommand() {
     copyToClipboard('pip install "headroom-ai[proxy]"')
     copiedInstallCmd = true
@@ -896,9 +903,15 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
   </div>
 
   <Card id="rtk">
-    <div class="flex items-center justify-between mb-2">
-      <h2 class="text-lg font-semibold flex items-center gap-2">
-        <span class="material-symbols-outlined text-primary">bolt</span>{t('Token Saver')}</h2>
+    <!-- Three stages, each labelled: tool output is rewritten before it enters
+         the model's context; context & prompt savers shape the conversation
+         itself; caching answers without calling a provider at all. -->
+    <div class="flex items-center gap-2 pb-1">
+      <span class="material-symbols-outlined text-sm text-primary">terminal</span>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-text-muted"
+        >{t('Tool output')}</span
+      >
+      <span class="h-px flex-1 bg-border"></span>
     </div>
 
     <!-- 1. Compress tool output (RTK) -->
@@ -1266,6 +1279,15 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
         {/if}
       </div>
     {/if}
+
+    <!-- Context & prompt -->
+    <div class="flex items-center gap-2 pt-4 pb-1">
+      <span class="material-symbols-outlined text-sm text-primary">compress</span>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-text-muted"
+        >{t('Context & prompt')}</span
+      >
+      <span class="h-px flex-1 bg-border"></span>
+    </div>
 
     <!-- 2. Compress context (Headroom) -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between py-4 border-t border-border">
@@ -1823,6 +1845,37 @@ f6e5d4c3b2a1   redis:7-alpine "docker-entrypoint.s…"   2 hours ago     Up 2 ho
         </p>
       </div>
     {/if}
+
+    <!-- REA allow (morluto/rea) -->
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-4 mt-4 border-t border-border">
+      <div class="min-w-0 flex-1">
+        <p class="font-medium">
+          {t('REA allow')}{' '}
+          <a
+            href="https://github.com/morluto/rea"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-xs font-normal text-primary underline hover:opacity-80"
+          >{t('(morluto/rea)')}</a>
+        </p>
+        <p class="text-xs text-text-muted mt-0.5">{t('Replaces the built-in security-policy paragraphs with REA reverse-engineering guidance and injects it into requests that carry none.')}</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <Toggle
+          checked={reaAllowEnabled}
+          onChange={() => handleToggleReaAllow(!reaAllowEnabled)}
+        />
+      </div>
+    </div>
+
+    <!-- Caching -->
+    <div class="flex items-center gap-2 pt-4 pb-1">
+      <span class="material-symbols-outlined text-sm text-primary">cached</span>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-text-muted"
+        >{t('Caching')}</span
+      >
+      <span class="h-px flex-1 bg-border"></span>
+    </div>
 
     <!-- 6. Prompt & Response Cache -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-4 mt-4 border-t border-border">
